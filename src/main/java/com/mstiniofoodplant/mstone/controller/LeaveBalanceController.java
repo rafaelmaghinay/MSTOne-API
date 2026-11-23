@@ -31,7 +31,7 @@ public class LeaveBalanceController {
 
     /**
      * GET /api/leave/balances/me - View my leave balances
-     * Allowed for both Employee and Software Engineer.
+     * Allowed for both Employee and System Admin.
      */
     @GetMapping("/balances/me")
     public ResponseEntity<ApiResponse> getMyBalances(
@@ -51,7 +51,7 @@ public class LeaveBalanceController {
 
     /**
      * GET /api/leave/admin/balances - HR balance management
-     * Restricted: Software Engineer has full access; Employee is forbidden.
+     * Restricted: System Admin has full access; Employee is forbidden.
      */
     @GetMapping("/admin/balances")
     public ResponseEntity<ApiResponse> getAdminBalances(

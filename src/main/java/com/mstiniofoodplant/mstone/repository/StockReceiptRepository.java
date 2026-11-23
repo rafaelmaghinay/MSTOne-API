@@ -1,0 +1,63 @@
+package com.mstiniofoodplant.mstone.repository;
+
+import com.mstiniofoodplant.mstone.enums.StockReceiptStatus;
+import com.mstiniofoodplant.mstone.model.StockReceipt;
+import jakarta.persistence.criteria.Predicate;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.stereotype.Repository;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+public interface StockReceiptRepository extends JpaRepository<StockReceipt, UUID>, JpaSpecificationExecutor<StockReceipt> {
+    Optional<StockReceipt> findByReceiptNumberIgnoreCase(String receiptNumber);
+    boolean existsByReceiptNumberIgnoreCase(String receiptNumber);
+
+    long countByReceiptNumberStartingWith(String prefix);
+
+    default List<StockReceipt> searchReceipts(
+            StockReceiptStatus status,
+            UUID warehouseId,
+            String supplierName,
+            LocalDate startDate,
+            LocalDate endDate,
+            String search) {
+        Specification<StockReceipt> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            if (warehouseId != null) {
+                predicates.add(cb.equal(root.get("warehouse").get("id"), warehouseId));
+            }
+            if (supplierName != null && !supplierName.trim().isEmpty()) {
+                predicates.add(cb.like(cb.lower(root.get("supplierName")), "%" + supplierName.trim().toLowerCase() + "%"));
+            }
+            if (startDate != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("deliveryDate"), startDate));
+            }
+            if (endDate != null) {
+                predicates.add(cb.lessThanOrEqualTo(root.get("deliveryDate"), endDate));
+            }
+            if (search != null && !search.trim().isEmpty()) {
+                String pattern = "%" + search.trim().toLowerCase() + "%";
+                predicates.add(cb.or(
+                        cb.like(cb.lower(root.get("receiptNumber")), pattern),
+                        cb.like(cb.lower(root.get("supplierName")), pattern),
+                        cb.like(cb.lower(root.get("deliveryReceiptNumber")), pattern),
+                        cb.like(cb.lower(root.get("invoiceNumber")), pattern)
+                ));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+        Sort sort = Sort.by(Sort.Direction.DESC, "deliveryDate", "createdAt");
+        return findAll(spec, sort);
+    }
+}

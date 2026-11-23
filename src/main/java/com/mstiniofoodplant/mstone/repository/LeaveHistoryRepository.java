@@ -1,0 +1,19 @@
+package com.mstiniofoodplant.mstone.repository;
+
+import com.mstiniofoodplant.mstone.model.LeaveHistory;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.UUID;
+
+@Repository
+public interface LeaveHistoryRepository extends JpaRepository<LeaveHistory, UUID> {
+
+    @Query("SELECT h FROM LeaveHistory h WHERE h.leaveRequest.id = :leaveRequestId ORDER BY h.createdAt ASC")
+    List<LeaveHistory> findByLeaveRequestIdOrderByCreatedAtAsc(@Param("leaveRequestId") UUID leaveRequestId);
+
+    List<LeaveHistory> findByPerformedBy(UUID performedBy);
+}

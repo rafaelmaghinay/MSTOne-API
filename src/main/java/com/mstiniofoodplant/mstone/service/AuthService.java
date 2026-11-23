@@ -16,6 +16,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;
+import java.util.UUID;
 import java.time.LocalDateTime;
 
 @Service
@@ -112,11 +113,19 @@ public class AuthService {
         user.setFailedLoginAttempts(0);
         userService.save(user);
 
-        String roleName = userRolesRepository.findAllByUserId(user.getId()).stream()
-                .findFirst()
-                .flatMap(ur -> rolesRepository.findById(ur.getRoleId()))
+        java.util.List<String> assignedRoles = userRolesRepository.findAllByUserId(user.getId()).stream()
+                .map(User_Roles::getRoleId)
+                .filter(java.util.Objects::nonNull)
+                .map(rolesRepository::findById)
+                .filter(Optional::isPresent)
+                .map(Optional::get)
                 .map(Roles::getRoleName)
-                .orElse("Employee");
+                .toList();
+
+        String roleName = assignedRoles.stream()
+                .filter(com.mstiniofoodplant.mstone.security.CurrentUserResolver::isMatchingSuperUserRole)
+                .findFirst()
+                .orElse(assignedRoles.isEmpty() ? "Employee" : assignedRoles.get(0));
 
         String jwtToken = jwtTokenProvider.generateToken(user.getId(), user.getEmail());
         return AuthResponse.of(
@@ -126,5 +135,65 @@ public class AuthService {
                 user.getFirstName(),
                 roleName,
                 jwtTokenProvider.getExpirationTime());
+    }
+
+    @Transactional
+    public void changePassword(UUID userId, com.mstiniofoodplant.mstone.dto.ChangePasswordRequest request) {
+        if (userId == null) {
+            throw new IllegalArgumentException("User ID cannot be null");
+        }
+        if (request == null) {
+            throw new IllegalArgumentException("Change password request cannot be null");
+        }
+        String currentPassword = request.getCurrentPassword();
+        if (currentPassword == null || currentPassword.isEmpty()) {
+            throw new IllegalArgumentException("Current password is required");
+        }
+        String newPassword = request.getNewPassword();
+        if (newPassword == null || newPassword.trim().isEmpty()) {
+            throw new IllegalArgumentException("New password cannot be empty");
+        }
+        if (newPassword.length() < 6) {
+            throw new IllegalArgumentException("New password must be at least 6 characters long");
+        }
+        if (request.getConfirmPassword() != null && !request.getConfirmPassword().isEmpty()) {
+            if (!newPassword.equals(request.getConfirmPassword())) {
+                throw new IllegalArgumentException("New password and confirmation password do not match");
+            }
+        }
+
+        Users user = userService.getUserEntityById(userId);
+        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new IllegalArgumentException("Incorrect current password");
+        }
+        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
+            throw new IllegalArgumentException("New password must be different from current password");
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setUpdatedAt(LocalDateTime.now());
+        userService.save(user);
+
+        logger.info("Password successfully changed for user ID: {}", userId);
+    }
+
+    @Transactional
+    public void adminResetPassword(UUID targetUserId, String newPassword) {
+        if (targetUserId == null) {
+            throw new IllegalArgumentException("Target user ID cannot be null");
+        }
+        if (newPassword == null || newPassword.trim().isEmpty()) {
+            throw new IllegalArgumentException("New password cannot be empty");
+        }
+        if (newPassword.length() < 6) {
+            throw new IllegalArgumentException("New password must be at least 6 characters long");
+        }
+
+        Users user = userService.getUserEntityById(targetUserId);
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setUpdatedAt(LocalDateTime.now());
+        userService.save(user);
+
+        logger.info("Password reset by administrator for user ID: {}", targetUserId);
     }
 }

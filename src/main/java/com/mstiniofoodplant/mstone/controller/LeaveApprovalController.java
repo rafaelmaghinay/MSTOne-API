@@ -35,7 +35,7 @@ public class LeaveApprovalController {
 
     /**
      * GET /api/leave/approvals/pending - View pending approvals
-     * Restricted: Software Engineer has full access; Employee is forbidden.
+     * Restricted: System Admin has full access; Employee is forbidden.
      */
     @GetMapping("/approvals/pending")
     public ResponseEntity<ApiResponse> getPendingApprovals(
@@ -56,7 +56,7 @@ public class LeaveApprovalController {
 
     /**
      * POST /api/leave/approvals/{id}/approve - Approve
-     * Restricted: Software Engineer has full access; Employee is forbidden.
+     * Restricted: System Admin has full access; Employee is forbidden.
      */
     @PostMapping("/approvals/{id}/approve")
     public ResponseEntity<ApiResponse> approveApplication(
@@ -82,7 +82,7 @@ public class LeaveApprovalController {
 
     /**
      * POST /api/leave/approvals/{id}/reject - Reject
-     * Restricted: Software Engineer has full access; Employee is forbidden.
+     * Restricted: System Admin has full access; Employee is forbidden.
      */
     @PostMapping("/approvals/{id}/reject")
     public ResponseEntity<ApiResponse> rejectApplication(

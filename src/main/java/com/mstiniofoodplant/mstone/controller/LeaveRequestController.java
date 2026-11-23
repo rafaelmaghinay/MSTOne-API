@@ -128,7 +128,7 @@ public class LeaveRequestController {
 
     /**
      * GET /api/leave/requests/{id} - View application details
-     * Software Engineer can view any; Employee can only view their own request.
+     * System Admin can view any; Employee can only view their own request.
      */
     @GetMapping("/requests/{id}")
     public ResponseEntity<ApiResponse> getRequestDetails(

@@ -1,0 +1,55 @@
+package com.mstiniofoodplant.mstone.repository;
+
+import com.mstiniofoodplant.mstone.enums.TrackingType;
+import com.mstiniofoodplant.mstone.model.Item;
+import jakarta.persistence.criteria.Predicate;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.stereotype.Repository;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+public interface ItemRepository extends JpaRepository<Item, UUID>, JpaSpecificationExecutor<Item> {
+    Optional<Item> findByItemCodeIgnoreCase(String itemCode);
+    boolean existsByItemCodeIgnoreCase(String itemCode);
+
+    List<Item> findAllByCategoryId(UUID categoryId);
+    List<Item> findAllByTrackingType(TrackingType trackingType);
+    List<Item> findAllByIsActive(Boolean isActive);
+    long countByIsActive(Boolean isActive);
+    List<Item> findAllByOrderByItemCodeAsc();
+
+    default List<Item> searchItems(
+            UUID categoryId,
+            TrackingType trackingType,
+            Boolean isActive,
+            String search) {
+        Specification<Item> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (categoryId != null) {
+                predicates.add(cb.equal(root.get("category").get("id"), categoryId));
+            }
+            if (trackingType != null) {
+                predicates.add(cb.equal(root.get("trackingType"), trackingType));
+            }
+            if (isActive != null) {
+                predicates.add(cb.equal(root.get("isActive"), isActive));
+            }
+            if (search != null && !search.trim().isEmpty()) {
+                String pattern = "%" + search.trim().toLowerCase() + "%";
+                predicates.add(cb.or(
+                        cb.like(cb.lower(root.get("itemCode")), pattern),
+                        cb.like(cb.lower(root.get("itemName")), pattern)
+                ));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+        return findAll(spec, Sort.by(Sort.Direction.ASC, "itemCode"));
+    }
+}

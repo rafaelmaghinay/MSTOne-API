@@ -1,0 +1,8 @@
+ALTER TABLE users
+    DROP CONSTRAINT IF EXISTS users_employee_fk;
+
+ALTER TABLE users
+    DROP COLUMN IF EXISTS employee_id;
+
+ALTER TABLE employees
+    ADD COLUMN IF NOT EXISTS role VARCHAR(50) NOT NULL DEFAULT '';

@@ -4,6 +4,7 @@ import com.mstiniofoodplant.mstone.dto.ApiResponse;
 import com.mstiniofoodplant.mstone.dto.AuthResponse;
 import com.mstiniofoodplant.mstone.dto.SignupRequest;
 import com.mstiniofoodplant.mstone.dto.LoginRequest;
+import com.mstiniofoodplant.mstone.security.CurrentUserResolver;
 import com.mstiniofoodplant.mstone.service.AuthService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -67,6 +68,9 @@ public class AuthController {
         }
     }
 
+    @Autowired
+    private CurrentUserResolver currentUserResolver;
+
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody LoginRequest loginRequest) {
         try {
@@ -87,4 +91,24 @@ public class AuthController {
         }
     }
 
+    @PostMapping("/change-password")
+    public ResponseEntity<ApiResponse> changePassword(
+            @jakarta.validation.Valid @RequestBody com.mstiniofoodplant.mstone.dto.ChangePasswordRequest changePasswordRequest,
+            jakarta.servlet.http.HttpServletRequest request) {
+        try {
+            java.util.UUID currentUserId = currentUserResolver.resolveCurrentUserId(request);
+            authService.changePassword(currentUserId, changePasswordRequest);
+            return ResponseEntity.ok(new ApiResponse(true, "Password changed successfully"));
+        } catch (org.springframework.security.access.AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(new ApiResponse(false, e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest()
+                    .body(new ApiResponse(false, e.getMessage()));
+        } catch (Exception e) {
+            logger.error("Unexpected error during change password", e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(new ApiResponse(false, "Failed to change password: " + e.getMessage()));
+        }
+    }
 }

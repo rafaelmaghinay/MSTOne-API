@@ -1,0 +1,289 @@
+package com.mstiniofoodplant.mstone.security;
+
+import com.mstiniofoodplant.mstone.model.Employees;
+import com.mstiniofoodplant.mstone.model.Roles;
+import com.mstiniofoodplant.mstone.model.User_Roles;
+import com.mstiniofoodplant.mstone.model.Users;
+import com.mstiniofoodplant.mstone.repository.EmployeesRepository;
+import com.mstiniofoodplant.mstone.repository.RolesRepository;
+import com.mstiniofoodplant.mstone.repository.User_RolesRepository;
+import com.mstiniofoodplant.mstone.repository.UsersRepository;
+import com.mstiniofoodplant.mstone.service.UserEmployeeService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Component;
+
+import java.util.Optional;
+import java.util.UUID;
+
+@Component
+public class CurrentUserResolver {
+
+    private final JwtTokenProvider jwtTokenProvider;
+    private final UserEmployeeService userEmployeeService;
+    private final EmployeesRepository employeesRepository;
+    private final UsersRepository usersRepository;
+    private final User_RolesRepository userRolesRepository;
+    private final RolesRepository rolesRepository;
+
+    public CurrentUserResolver(
+            JwtTokenProvider jwtTokenProvider,
+            UserEmployeeService userEmployeeService,
+            EmployeesRepository employeesRepository,
+            UsersRepository usersRepository,
+            User_RolesRepository userRolesRepository,
+            RolesRepository rolesRepository) {
+        this.jwtTokenProvider = jwtTokenProvider;
+        this.userEmployeeService = userEmployeeService;
+        this.employeesRepository = employeesRepository;
+        this.usersRepository = usersRepository;
+        this.userRolesRepository = userRolesRepository;
+        this.rolesRepository = rolesRepository;
+    }
+
+    /**
+     * Extracts and strips the Bearer JWT token from the Authorization header.
+     */
+    private String extractJwtToken(HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
+        String authHeader = request.getHeader("Authorization");
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            return authHeader.substring(7).trim();
+        }
+        return null;
+    }
+
+    /**
+     * Resolves the current employee strictly for the authenticated JWT user.
+     * First checks user_employees mapping, and if not yet linked, matches by the
+     * authenticated user's email against employees.email (and auto-links in user_employees).
+     * Fails with AccessDeniedException (401/403) if JWT is missing/invalid,
+     * or IllegalArgumentException (400) if no employee profile is linked.
+     */
+    public Employees resolveCurrentEmployee(HttpServletRequest request) {
+        String token = extractJwtToken(request);
+        if (token == null || !jwtTokenProvider.validateToken(token)) {
+            throw new AccessDeniedException("Authentication required: Missing or invalid JWT Bearer token");
+        }
+
+        UUID userId = jwtTokenProvider.getUserIdFromToken(token);
+        String email = jwtTokenProvider.getEmailFromToken(token);
+
+        return userEmployeeService.findOrAutoLinkEmployee(userId, email)
+                .orElseThrow(() -> new IllegalArgumentException("No employee profile linked to user account (" + (email != null ? email : userId) + ")."));
+    }
+
+    /**
+     * Resolves the current user ID strictly from the authenticated JWT token.
+     * Fails with AccessDeniedException if token is missing or invalid.
+     */
+    public UUID resolveCurrentUserId(HttpServletRequest request) {
+        String token = extractJwtToken(request);
+        if (token != null && jwtTokenProvider.validateToken(token)) {
+            return jwtTokenProvider.getUserIdFromToken(token);
+        }
+        throw new AccessDeniedException("Authentication required: Missing or invalid JWT Bearer token");
+    }
+
+    /**
+     * Resolves the primary role name of the caller (e.g. "System Admin", "Employee", "ADMIN")
+     * strictly from the authenticated user's database role assignments.
+     */
+    public String resolveCurrentUserRole(HttpServletRequest request) {
+        UUID userId = resolveCurrentUserId(request);
+        java.util.List<User_Roles> userRoles = userRolesRepository.findAllByUserId(userId);
+
+        // 1. Check if user has a superuser role
+        for (User_Roles ur : userRoles) {
+            if (ur.getRoleId() != null) {
+                Optional<Roles> role = rolesRepository.findById(ur.getRoleId());
+                if (role.isPresent() && isMatchingSuperUserRole(role.get().getRoleName())) {
+                    return role.get().getRoleName();
+                }
+            }
+        }
+
+        // 2. Return first role assigned if any
+        for (User_Roles ur : userRoles) {
+            if (ur.getRoleId() != null) {
+                Optional<Roles> role = rolesRepository.findById(ur.getRoleId());
+                if (role.isPresent()) {
+                    return role.get().getRoleName();
+                }
+            }
+        }
+
+        return "Employee";
+    }
+
+    /**
+     * Resolves all normalized roles for the current authenticated user.
+     * Always includes "EMPLOYEE". If the user is a superuser, includes all functional roles.
+     */
+    public java.util.Set<String> resolveCurrentUserRoles(HttpServletRequest request) {
+        java.util.Set<String> roles = new java.util.HashSet<>();
+        roles.add("EMPLOYEE");
+
+        try {
+            UUID userId = resolveCurrentUserId(request);
+            java.util.List<User_Roles> userRoles = userRolesRepository.findAllByUserId(userId);
+            boolean isSuper = false;
+
+            for (User_Roles ur : userRoles) {
+                if (ur.getRoleId() != null) {
+                    Optional<Roles> role = rolesRepository.findById(ur.getRoleId());
+                    if (role.isPresent()) {
+                        String name = role.get().getRoleName();
+                        if (isMatchingSuperUserRole(name)) {
+                            isSuper = true;
+                        }
+                        String normalized = normalizeFunctionalRole(name);
+                        if (normalized != null) {
+                            roles.add(normalized);
+                        }
+                    }
+                }
+            }
+
+            if (isSuper) {
+                roles.add("SUPERUSER");
+                roles.add("ADMIN");
+                roles.add("CEO");
+                roles.add("COO");
+                roles.add("HR");
+                roles.add("SUPERVISOR");
+                roles.add("INVENTORY");
+                roles.add("FINANCE");
+            }
+        } catch (AccessDeniedException ignored) {
+            // Unauthenticated or anonymous
+        }
+
+        return roles;
+    }
+
+    public static String normalizeFunctionalRole(String roleName) {
+        if (roleName == null) return null;
+        String raw = roleName.trim().toUpperCase().replaceAll("[\\s_\\-]+", "");
+        if (raw.equals("CEO")) return "CEO";
+        if (raw.equals("COO")) return "COO";
+        if (raw.equals("HR") || raw.equals("HRADMIN") || raw.equals("HUMANRESOURCES")) return "HR";
+        if (raw.equals("SUPERVISOR")) return "SUPERVISOR";
+        if (raw.equals("INVENTORY") || raw.equals("WAREHOUSE")) return "INVENTORY";
+        if (raw.equals("FINANCE") || raw.equals("ACCOUNTING")) return "FINANCE";
+        if (raw.equals("EMPLOYEE")) return "EMPLOYEE";
+        if (isMatchingSuperUserRole(roleName)) return "SUPERUSER";
+        return roleName.trim().toUpperCase();
+    }
+
+    /**
+     * Returns true if caller has "System Admin", "ADMIN", or equivalent superuser role
+     * assigned in the database.
+     */
+    public boolean isSuperUser(HttpServletRequest request) {
+        try {
+            UUID userId = resolveCurrentUserId(request);
+            java.util.List<User_Roles> userRoles = userRolesRepository.findAllByUserId(userId);
+            for (User_Roles ur : userRoles) {
+                if (ur.getRoleId() != null) {
+                    Optional<Roles> role = rolesRepository.findById(ur.getRoleId());
+                    if (role.isPresent() && isMatchingSuperUserRole(role.get().getRoleName())) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        } catch (AccessDeniedException ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Normalizes role string to match superuser roles regardless of casing, spaces, underscores, or hyphens.
+     */
+    public static boolean isMatchingSuperUserRole(String roleName) {
+        if (roleName == null) return false;
+        String normalized = roleName.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
+        return normalized.equals("systemadmin") ||
+               normalized.equals("systemadministrator") ||
+               normalized.equals("admin") ||
+               normalized.equals("superuser") ||
+               normalized.equals("hradmin");
+    }
+
+    /**
+     * Enforces that regular "Employee" accounts cannot access administrative / privileged operations.
+     * System Admin has full unrestricted bypass across all features.
+     */
+    public void requirePrivilegedAccess(HttpServletRequest request, String operationDescription) {
+        if (!isSuperUser(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Checks if caller has inventory management privileges (System Admin, ADMIN, CEO, COO, Inventory).
+     */
+    public boolean hasInventoryManageAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        try {
+            String role = resolveCurrentUserRole(request);
+            if (role == null) return false;
+            String normalized = role.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
+            return normalized.equals("ceo") ||
+                   normalized.equals("coo") ||
+                   normalized.equals("inventory");
+        } catch (AccessDeniedException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Checks if caller has inventory view privileges (System Admin, ADMIN, CEO, COO, Inventory, Purchasing, Supervisor, Finance).
+     */
+    public boolean hasInventoryViewAccess(HttpServletRequest request) {
+        if (hasInventoryManageAccess(request)) return true;
+        try {
+            String role = resolveCurrentUserRole(request);
+            if (role == null) return false;
+            String normalized = role.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
+            return normalized.equals("purchasing") ||
+                   normalized.equals("supervisor") ||
+                   normalized.equals("finance");
+        } catch (AccessDeniedException e) {
+            return false;
+        }
+    }
+
+    public void requireInventoryManageAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasInventoryManageAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    public void requireInventoryViewAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasInventoryViewAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+        }
+    }
+}

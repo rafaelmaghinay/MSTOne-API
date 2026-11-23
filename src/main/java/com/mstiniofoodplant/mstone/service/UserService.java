@@ -42,6 +42,15 @@ public class UserService {
         return usersRepository.findByEmail(email);
     }
 
+    public Optional<Users> findById(UUID id) {
+        return usersRepository.findById(id);
+    }
+
+    public Users getUserEntityById(UUID id) {
+        return usersRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("User not found: " + id));
+    }
+
     public Users createUser(String email, String username, String firstName, String lastName, String middleName, String passwordHash) {
         Users user = new Users();
         user.setEmail(email);
@@ -124,6 +133,43 @@ public class UserService {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
 
+        // 1b. Handle explicit role removals (removeRole / removeRoleId / removeRoles / removeRoleIds)
+        Set<Long> roleIdsToRemove = new LinkedHashSet<>();
+        if (request.getRemoveRoleId() != null) {
+            roleIdsToRemove.add(request.getRemoveRoleId());
+        }
+        if (request.getRemoveRole() != null && !request.getRemoveRole().trim().isEmpty()) {
+            roleIdsToRemove.add(resolveRole(request.getRemoveRole().trim()).getId());
+        }
+        if (request.getRemoveRoleIds() != null && !request.getRemoveRoleIds().isEmpty()) {
+            for (Long rId : request.getRemoveRoleIds()) {
+                if (rId != null) {
+                    roleIdsToRemove.add(rId);
+                }
+            }
+        }
+        if (request.getRemoveRoles() != null && !request.getRemoveRoles().isEmpty()) {
+            for (String rName : request.getRemoveRoles()) {
+                if (rName != null && !rName.trim().isEmpty()) {
+                    roleIdsToRemove.add(resolveRole(rName.trim()).getId());
+                }
+            }
+        }
+
+        boolean removedAny = false;
+        if (!roleIdsToRemove.isEmpty()) {
+            for (User_Roles ur : currentRoles) {
+                if (ur.getRoleId() != null && roleIdsToRemove.contains(ur.getRoleId())) {
+                    userRolesRepository.delete(ur);
+                    currentRoleIds.remove(ur.getRoleId());
+                    removedAny = true;
+                }
+            }
+            if (removedAny) {
+                userRolesRepository.flush();
+            }
+        }
+
         // 2. Resolve requested role IDs from request
         Set<Long> requestedRoleIds = new LinkedHashSet<>();
 
@@ -191,14 +237,18 @@ public class UserService {
             }
         }
 
-        // If no role was specified, return current user profile
+        // If no role additions/sync were specified, return current user profile (after any removals)
         if (requestedRoleIds.isEmpty()) {
             return getUserById(id);
         }
 
-        // 3. Determine action: "change" vs "add"
+        // 3. Determine action: "change" vs "sync/replace" vs "add"
         String action = request.getAction() != null ? request.getAction().trim().toLowerCase() : "";
         boolean isChangeMode = "change".equals(action) || "replace_single".equals(action) || request.getOldRole() != null || request.getOldRoleId() != null;
+        boolean hasFullRoleList = request.getRoles() != null || request.getRoleIds() != null;
+        boolean isSyncMode = !isChangeMode
+                && !Boolean.TRUE.equals(request.getAppend())
+                && ("sync".equals(action) || "replace".equals(action) || "set".equals(action) || hasFullRoleList);
 
         if (isChangeMode) {
             // Mode: Change the role_id on the existing user_roles row
@@ -241,6 +291,28 @@ public class UserService {
                 }
                 userRolesRepository.flush();
             }
+        } else if (isSyncMode) {
+            // Mode: Synchronize user_roles to exactly match the checked roles list
+            // 1. Delete unchecked roles that are no longer in requestedRoleIds
+            for (User_Roles ur : currentRoles) {
+                if (ur.getRoleId() != null
+                        && !roleIdsToRemove.contains(ur.getRoleId())
+                        && !requestedRoleIds.contains(ur.getRoleId())) {
+                    userRolesRepository.delete(ur);
+                    currentRoleIds.remove(ur.getRoleId());
+                }
+            }
+            // 2. Insert newly checked roles not yet in currentRoleIds
+            for (Long newRoleId : requestedRoleIds) {
+                if (!currentRoleIds.contains(newRoleId)) {
+                    User_Roles newUr = new User_Roles();
+                    newUr.setUserId(id);
+                    newUr.setRoleId(newRoleId);
+                    userRolesRepository.save(newUr);
+                    currentRoleIds.add(newRoleId);
+                }
+            }
+            userRolesRepository.flush();
         } else {
             // Mode: Add another row on user_roles so 1 user can have multiple roles
             // Only insert roles that are NOT already present in currentRoleIds
