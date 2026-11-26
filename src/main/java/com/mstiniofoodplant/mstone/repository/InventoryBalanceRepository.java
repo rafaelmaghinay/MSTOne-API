@@ -1,18 +1,22 @@
 package com.mstiniofoodplant.mstone.repository;
 
 import com.mstiniofoodplant.mstone.model.InventoryBalance;
+import jakarta.persistence.criteria.Predicate;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 @Repository
-public interface InventoryBalanceRepository extends JpaRepository<InventoryBalance, UUID> {
+public interface InventoryBalanceRepository extends JpaRepository<InventoryBalance, UUID>, JpaSpecificationExecutor<InventoryBalance> {
     Optional<InventoryBalance> findByItemIdAndLocationId(UUID itemId, UUID locationId);
 
     List<InventoryBalance> findAllByItemId(UUID itemId);
@@ -25,13 +29,29 @@ public interface InventoryBalanceRepository extends JpaRepository<InventoryBalan
     @Query("SELECT COALESCE(SUM(b.quantityReserved), 0) FROM InventoryBalance b WHERE b.item.id = :itemId")
     BigDecimal getTotalReservedByItemId(@Param("itemId") UUID itemId);
 
-    @Query("SELECT b FROM InventoryBalance b " +
-           "WHERE (:itemId IS NULL OR b.item.id = :itemId) " +
-           "AND (:locationId IS NULL OR b.location.id = :locationId) " +
-           "AND (:warehouseId IS NULL OR b.location.warehouse.id = :warehouseId) " +
-           "ORDER BY b.item.itemCode ASC, b.location.locationCode ASC")
-    List<InventoryBalance> searchBalances(
-            @Param("itemId") UUID itemId,
-            @Param("locationId") UUID locationId,
-            @Param("warehouseId") UUID warehouseId);
+    default List<InventoryBalance> searchBalances(
+            UUID itemId,
+            UUID locationId,
+            UUID warehouseId) {
+        Specification<InventoryBalance> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (itemId != null) {
+                predicates.add(cb.equal(root.get("item").get("id"), itemId));
+            }
+            if (locationId != null) {
+                predicates.add(cb.equal(root.get("location").get("id"), locationId));
+            }
+            if (warehouseId != null) {
+                predicates.add(cb.equal(root.get("location").get("warehouse").get("id"), warehouseId));
+            }
+            if (query != null) {
+                query.orderBy(
+                        cb.asc(root.get("item").get("itemCode")),
+                        cb.asc(root.get("location").get("locationCode"))
+                );
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+        return findAll(spec);
+    }
 }

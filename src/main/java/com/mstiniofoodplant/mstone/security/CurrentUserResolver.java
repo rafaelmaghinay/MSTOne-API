@@ -154,6 +154,9 @@ public class CurrentUserResolver {
                 roles.add("COO");
                 roles.add("HR");
                 roles.add("SUPERVISOR");
+                roles.add("PRODUCTION_SUPERVISOR");
+                roles.add("LINE_LEADER");
+                roles.add("QA");
                 roles.add("INVENTORY");
                 roles.add("FINANCE");
             }
@@ -170,7 +173,10 @@ public class CurrentUserResolver {
         if (raw.equals("CEO")) return "CEO";
         if (raw.equals("COO")) return "COO";
         if (raw.equals("HR") || raw.equals("HRADMIN") || raw.equals("HUMANRESOURCES")) return "HR";
+        if (raw.equals("PRODUCTIONSUPERVISOR")) return "PRODUCTION_SUPERVISOR";
         if (raw.equals("SUPERVISOR")) return "SUPERVISOR";
+        if (raw.equals("LINELEADER")) return "LINE_LEADER";
+        if (raw.equals("QA") || raw.equals("QAPERSONNEL") || raw.equals("QUALITYASSURANCE")) return "QA";
         if (raw.equals("INVENTORY") || raw.equals("WAREHOUSE")) return "INVENTORY";
         if (raw.equals("FINANCE") || raw.equals("ACCOUNTING")) return "FINANCE";
         if (raw.equals("EMPLOYEE")) return "EMPLOYEE";
@@ -277,6 +283,160 @@ public class CurrentUserResolver {
 
     public void requireInventoryViewAccess(HttpServletRequest request, String operationDescription) {
         if (!hasInventoryViewAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Checks if caller has production scheduling privileges (System Admin, Production Supervisor, Supervisor, CEO, COO).
+     */
+    public boolean hasProductionScheduleAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        try {
+            String role = resolveCurrentUserRole(request);
+            if (role == null) return false;
+            String normalized = role.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
+            return normalized.equals("productionsupervisor") ||
+                   normalized.equals("supervisor") ||
+                   normalized.equals("ceo") ||
+                   normalized.equals("coo");
+        } catch (AccessDeniedException e) {
+            return false;
+        }
+    }
+
+    public void requireProductionScheduleAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasProductionScheduleAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Checks if caller has production operational privileges (Line Leader, Production Supervisor, Supervisor, System Admin, CEO, COO).
+     */
+    public boolean hasProductionOperateAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        try {
+            String role = resolveCurrentUserRole(request);
+            if (role == null) return false;
+            String normalized = role.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
+            return normalized.equals("lineleader") ||
+                   normalized.equals("productionsupervisor") ||
+                   normalized.equals("supervisor") ||
+                   normalized.equals("ceo") ||
+                   normalized.equals("coo");
+        } catch (AccessDeniedException e) {
+            return false;
+        }
+    }
+
+    public void requireProductionOperateAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasProductionOperateAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Checks if caller has production validation privileges (Production Supervisor, Supervisor, System Admin, CEO, COO).
+     */
+    public boolean hasProductionValidationAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        try {
+            String role = resolveCurrentUserRole(request);
+            if (role == null) return false;
+            String normalized = role.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
+            return normalized.equals("productionsupervisor") ||
+                   normalized.equals("supervisor") ||
+                   normalized.equals("ceo") ||
+                   normalized.equals("coo");
+        } catch (AccessDeniedException e) {
+            return false;
+        }
+    }
+
+    public void requireProductionValidationAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasProductionValidationAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Checks if caller has production view privileges.
+     */
+    public boolean hasProductionViewAccess(HttpServletRequest request) {
+        if (hasProductionOperateAccess(request)) return true;
+        try {
+            String role = resolveCurrentUserRole(request);
+            if (role == null) return false;
+            String normalized = role.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
+            return normalized.equals("qa") ||
+                   normalized.equals("qapersonnel") ||
+                   normalized.equals("qualityassurance") ||
+                   normalized.equals("inventory");
+        } catch (AccessDeniedException e) {
+            return false;
+        }
+    }
+
+    public void requireProductionViewAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasProductionViewAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Checks if caller has QA recording privileges (QA Personnel, Quality Assurance, Production Supervisor, Supervisor, System Admin, CEO, COO).
+     */
+    public boolean hasProductionQaAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        try {
+            String role = resolveCurrentUserRole(request);
+            if (role == null) return false;
+            String normalized = role.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
+            return normalized.equals("qa") ||
+                   normalized.equals("qapersonnel") ||
+                   normalized.equals("qualityassurance") ||
+                   normalized.equals("productionsupervisor") ||
+                   normalized.equals("supervisor") ||
+                   normalized.equals("ceo") ||
+                   normalized.equals("coo");
+        } catch (AccessDeniedException e) {
+            return false;
+        }
+    }
+
+    public void requireProductionQaAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasProductionQaAccess(request)) {
             String role;
             try {
                 role = resolveCurrentUserRole(request);

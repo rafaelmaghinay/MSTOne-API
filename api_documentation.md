@@ -10,7 +10,7 @@ This document provides a comprehensive specification of the backend services, da
 - **Framework**: Spring Boot 4.1.2 (Spring Framework 7.0.10)
 - **Persistence**: Spring Data JPA / Hibernate 7.4.x
 - **Database Engine**: PostgreSQL (Production / Supabase), H2 in-memory mode for unit testing
-- **Schema Management**: Flyway DB Migration (`V1` through `V12`)
+- **Schema Management**: Flyway DB Migration (`V1` through `V27`)
 - **Security & Authentication**: Spring Security (Stateless Session) with JJWT (`io.jsonwebtoken` 0.12.6)
 - **Utilities**: Project Lombok, Jackson JSON Annotations (`@JsonProperty`, `@JsonAlias`)
 - **Base URL**: `http://localhost:8080`
@@ -953,3 +953,906 @@ Managed via [`V21__create_notifications_table.sql`](file:///C:/Users/Owner/Deskt
 }
 ```
 
+---
+
+## 8. Production Management Module (Phase 1 – Production Foundation)
+
+The **Production Management Module** manages chicken slaughterhouse and dressing plant operations for MS Tinio Food Plant.
+- **Line 1 Rated Capacity**: 2,000 heads/hour (8 operating production hours/day).
+- **Core Architecture**: The operational unit of truth is the **Daily Production Order** (`production_orders`), planned via **Production Schedules** (`production_schedules`).
+
+### 8.1 Roles and Separation of Duties
+
+| Role | Operational Scope & Permissions | Enforced Permission Rules |
+|---|---|---|
+| **Production Supervisor** | Creates daily production schedules, assigns Line Leaders, generates production orders, reviews and validates submitted orders. | Can return submitted orders for correction; can authorize reopening of finalized orders with logged reason. |
+| **Line Leader** | Executes daily production, starts/completes operations, submits completed orders for review. | **CRITICAL RULE**: A Line Leader **cannot** validate their own production order. |
+| **QA Personnel** | Records defect reasons, inspections, FCB/FCC classifications, and product disposition (Phase 5). | Can record inspections prior to order locking. |
+| **COO & CEO** | Executive oversight and KPI monitoring. | Read-only access by default across production orders and schedules. |
+| **System Admin** | Unrestricted system maintenance and superuser access. | Can configure master settings and override permissions. |
+
+---
+
+### 8.2 Database Schema (Flyway V23)
+
+Managed via [`V23__create_production_foundation_tables.sql`](file:///C:/Users/Owner/Desktop/MST%20ONE/Backend/mstone/src/main/resources/db/migration/V23__create_production_foundation_tables.sql):
+
+#### 1. `production_schedules`
+- `id`: UUID (Primary Key)
+- `schedule_number`: VARCHAR(50) UNIQUE (e.g. `SCH-2026-0001`)
+- `production_date`: DATE NOT NULL
+- `target_heads`: INTEGER NOT NULL (> 0)
+- `planned_start`, `planned_end`: TIME
+- `production_line`: VARCHAR(50) (Default `'Line 1'`)
+- `line_leader_id`: UUID (FK -> `employees.id`)
+- `supervisor_id`: UUID (FK -> `employees.id`)
+- `status`: VARCHAR(30) (`DRAFT`, `SCHEDULED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`)
+- `remarks`: TEXT
+- `created_by`: UUID (FK -> `employees.id`)
+- `created_at`, `updated_at`: TIMESTAMPTZ
+
+#### 2. `production_orders`
+- `id`: UUID (Primary Key)
+- `order_number`: VARCHAR(50) UNIQUE (e.g. `PROD-2026-0001`)
+- `schedule_id`: UUID (FK -> `production_schedules.id`)
+- `production_date`: DATE NOT NULL
+- `production_line`: VARCHAR(50) (Default `'Line 1'`)
+- `target_heads`: INTEGER NOT NULL (> 0)
+- `actual_heads_processed`: INTEGER NOT NULL (Default 0)
+- `line_leader_id`: UUID (FK -> `employees.id`)
+- `supervisor_id`: UUID (FK -> `employees.id`)
+- `status`: VARCHAR(30) (`DRAFT`, `SCHEDULED`, `IN_PROGRESS`, `COMPLETED`, `PENDING_VALIDATION`, `RETURNED`, `VALIDATED`, `CLOSED`)
+- `started_at`, `completed_at`, `submitted_at`, `validated_at`, `closed_at`: TIMESTAMPTZ
+- `submitted_by`, `validated_by`, `closed_by`: UUID (FK -> `employees.id`)
+- `notes`: TEXT
+- `created_at`, `updated_at`: TIMESTAMPTZ
+
+#### 3. `production_order_reviews`
+- `id`: UUID (Primary Key)
+- `production_order_id`: UUID (FK -> `production_orders.id` ON DELETE CASCADE)
+- `reviewer_id`: UUID (FK -> `employees.id`)
+- `action`: VARCHAR(30) (`SUBMITTED`, `RETURNED`, `VALIDATED`, `CLOSED`, `REOPENED`)
+- `comments`: TEXT
+- `reviewed_at`: TIMESTAMPTZ NOT NULL DEFAULT now()
+
+#### 4. `production_audit_logs`
+- `id`: UUID (Primary Key)
+- `production_order_id`: UUID (FK -> `production_orders.id` ON DELETE CASCADE)
+- `entity_name`: VARCHAR(50) NOT NULL
+- `entity_id`: UUID NOT NULL
+- `action`: VARCHAR(30) NOT NULL (`CREATE`, `UPDATE`, `START`, `COMPLETE`, `SUBMIT`, `RETURN`, `VALIDATE`, `CLOSE`, `REOPEN`)
+- `performed_by`: UUID (FK -> `employees.id`)
+- `details`: TEXT
+- `timestamp`: TIMESTAMPTZ NOT NULL DEFAULT now()
+
+---
+
+### 8.3 Endpoints Directory
+
+#### Production Schedules (`/api/production/schedules`)
+| Method | Endpoint | Description | Request / Query Params | Who Has Access |
+|---|---|---|---|---|
+| `POST` | `/api/production/schedules` | Create planned production schedule | `ProductionScheduleCreateRequest` | Production Supervisor, System Admin |
+| `GET` | `/api/production/schedules` | List schedules with optional filters | `?status=...&startDate=...&endDate=...&lineLeaderId=...&supervisorId=...` | Production Viewers |
+| `GET` | `/api/production/schedules/{id}` | Get schedule detail by ID | None | Production Viewers |
+| `PUT` | `/api/production/schedules/{id}` | Update schedule targets & assignments | `ProductionScheduleUpdateRequest` | Production Supervisor, System Admin |
+| `POST` | `/api/production/schedules/{id}/cancel` | Cancel planned schedule | `{"reason": "..."}` *(optional)* | Production Supervisor, System Admin |
+| `POST` | `/api/production/schedules/{id}/generate-order` | **Generate Daily Production Order** from schedule | None | Production Supervisor, System Admin |
+
+#### Daily Production Orders (`/api/production/orders`)
+| Method | Endpoint | Description | Request / Query Params | Who Has Access |
+|---|---|---|---|---|
+| `POST` | `/api/production/orders` | Create production order directly | `ProductionOrderCreateRequest` | Line Leader, Supervisor, Admin |
+| `GET` | `/api/production/orders` | List production orders with optional filters | `?status=...&startDate=...&endDate=...&lineLeaderId=...&supervisorId=...` | Production Viewers |
+| `GET` | `/api/production/orders/{id}` | Get order details with review history & progress | None | Production Viewers |
+| `PUT` | `/api/production/orders/{id}` | Update order targets/notes (locked once validated) | `ProductionOrderUpdateRequest` | Line Leader, Supervisor, Admin |
+| `POST` | `/api/production/orders/{id}/start` | Transition order status to **IN_PROGRESS** | None | Line Leader, Supervisor, Admin |
+| `POST` | `/api/production/orders/{id}/complete` | Transition order status to **COMPLETED** | None | Line Leader, Supervisor, Admin |
+| `POST` | `/api/production/orders/{id}/submit` | Line Leader submits order to **PENDING_VALIDATION** | `{"comments": "..."}` *(optional)* | Line Leader, Supervisor, Admin |
+| `POST` | `/api/production/orders/{id}/return` | Supervisor returns order for corrections (**RETURNED**) | `{"comments": "..."}` | Production Supervisor, Admin |
+| `POST` | `/api/production/orders/{id}/validate` | **Supervisor validates order** (**VALIDATED**) *(Line Leader cannot self-validate!)* | `{"comments": "..."}` | Production Supervisor, Admin |
+| `POST` | `/api/production/orders/{id}/close` | Finalize & lock order permanently (**CLOSED**) | `{"comments": "..."}` | Production Supervisor, Admin |
+| `POST` | `/api/production/orders/{id}/reopen` | Authorized reopening of validated/closed order | `{"reason": "..."}` *(required)* | Production Supervisor, Admin |
+| `GET` | `/api/production/orders/{id}/reviews` | Get review & validation history | None | Production Viewers |
+| `GET` | `/api/production/orders/{id}/audit-logs` | Get immutable audit trail entries | None | Production Viewers |
+
+---
+
+### 8.4 Phase 2 – Live Chicken Receiving
+
+Live chicken receiving is recorded **per individual delivery truck** by the Line Leader upon arrival at the MS Tinio Food Plant dock.
+
+#### 1. Core Operating Principles & Allowances
+- **No Daily Lump Sums**: Each truck delivery is an independent record (`live_chicken_receipts`) linked to the Daily Production Order (`production_orders`).
+- **Standard Allowance Rates**:
+  - DOA (Dead on Arrival) allowance: 0.33% (`0.003300`) of delivered birds.
+  - DAA (Dead After Arrival) allowance: 0.33% (`0.003300`) of accepted birds.
+- **Formulas**:
+  $$\text{DOA Allowance} = \text{round}(\text{Delivered Heads} \times 0.0033)$$
+  $$\text{Accepted Heads} = \text{Delivered Heads} - \text{Actual DOA}$$
+  $$\text{DAA Allowance} = \text{round}(\text{Accepted Heads} \times 0.0033)$$
+  $$\text{Available for Processing} = \text{Accepted Heads} - \text{Actual DAA}$$
+  $$\text{Average Live Weight (kg)} = \frac{\text{Net Live Weight (kg)}}{\text{Delivered Heads}}$$
+- **Threshold Exceeded Flags**:
+  - `doaExceeded`: `true` if $\text{Actual DOA} > \text{DOA Allowance Heads}$
+  - `daaExceeded`: `true` if $\text{Actual DAA} > \text{DAA Allowance Heads}$
+- **Lock Protection**: Receiving records cannot be created, modified, or deleted once the parent Daily Production Order has been `CLOSED`.
+- **Audit Logging**: Every create, update, and delete action writes an immutable record to `production_audit_logs`.
+
+---
+
+#### 2. Database Schema (Flyway V24 & V25)
+
+Managed via [`V24__create_live_chicken_receipts_table.sql`](file:///C:/Users/Owner/Desktop/MST%20ONE/Backend/mstone/src/main/resources/db/migration/V24__create_live_chicken_receipts_table.sql) and [`V25__add_live_chicken_receipt_extra_fields.sql`](file:///C:/Users/Owner/Desktop/MST%20ONE/Backend/mstone/src/main/resources/db/migration/V25__add_live_chicken_receipt_extra_fields.sql):
+
+##### `live_chicken_receipts`
+- `id`: UUID (Primary Key)
+- `receiving_number`: VARCHAR(50) UNIQUE (e.g. `LCR-2026-0001`)
+- `production_order_id`: UUID NOT NULL (FK -> `production_orders.id` ON DELETE CASCADE)
+- `supplier_name`: VARCHAR(150) NOT NULL
+- `farm_origin`: VARCHAR(150)
+- `plate_number`: VARCHAR(30) NOT NULL
+- `driver_name`: VARCHAR(100)
+- `truck_seal_number`: VARCHAR(100)
+- `trucking_company`: VARCHAR(150)
+- `helper_1`: VARCHAR(100) *(optional)*
+- `helper_2`: VARCHAR(100) *(optional)*
+- `total_coops`: INTEGER (CHECK >= 0)
+- `broiler_age`: INTEGER (CHECK > 0, age in days)
+- `building`: VARCHAR(100)
+- `pen_number`: VARCHAR(50)
+- `sex`: VARCHAR(10) (CHECK `M`, `F`, or `M/F`)
+- `arrival_time`: TIMESTAMPTZ NOT NULL DEFAULT now()
+- `unloading_start`: TIMESTAMPTZ
+- `unloading_end`: TIMESTAMPTZ
+- `delivered_heads`: INTEGER NOT NULL (> 0)
+- `actual_doa`: INTEGER NOT NULL DEFAULT 0
+- `accepted_heads`: INTEGER NOT NULL
+- `actual_daa`: INTEGER NOT NULL DEFAULT 0
+- `available_heads`: INTEGER NOT NULL
+- `net_live_weight_kg`: NUMERIC(12, 2) NOT NULL (> 0)
+- `average_live_weight_kg`: NUMERIC(8, 3) NOT NULL
+- `doa_allowance_rate`: NUMERIC(8, 6) NOT NULL DEFAULT 0.003300
+- `doa_allowance_heads`: INTEGER NOT NULL DEFAULT 0
+- `daa_allowance_rate`: NUMERIC(8, 6) NOT NULL DEFAULT 0.003300
+- `daa_allowance_heads`: INTEGER NOT NULL DEFAULT 0
+- `doa_exceeded`: BOOLEAN NOT NULL DEFAULT false
+- `daa_exceeded`: BOOLEAN NOT NULL DEFAULT false
+- `remarks`: TEXT
+- `received_by`: UUID (FK -> `employees.id`)
+- `created_at`, `updated_at`: TIMESTAMPTZ
+
+---
+
+#### 3. Endpoints Directory (`/api/production/receiving`)
+
+| Method | Endpoint | Description | Request / Query Params | Who Has Access |
+|---|---|---|---|---|
+| `POST` | `/api/production/receiving` | Record a new incoming truck delivery | `LiveChickenReceiptCreateRequest` | Line Leader, Supervisor, Admin |
+| `GET` | `/api/production/receiving` | List receiving records with filters | `?orderId=...&supplierName=...&plateNumber=...&startDate=...&endDate=...` | Production Viewers |
+| `GET` | `/api/production/receiving/{id}` | Get truck delivery receipt details | None | Production Viewers |
+| `PUT` | `/api/production/receiving/{id}` | Update truck delivery receipt & recalculate | `LiveChickenReceiptUpdateRequest` | Line Leader, Supervisor, Admin |
+| `DELETE` | `/api/production/receiving/{id}` | Delete a receiving record (locked when closed) | None | Line Leader, Supervisor, Admin |
+| `GET` | `/api/production/receiving/order/{orderId}/summary` | **Aggregated receiving summary** for Daily Production Order | None | Production Viewers |
+
+---
+
+#### 4. Example Payloads & Responses
+
+##### A. Record Incoming Delivery (`POST /api/production/receiving`)
+- **Headers**: `Authorization: Bearer <JWT>`, `Content-Type: application/json`
+- **Request Body**:
+```json
+{
+  "productionOrderId": "e4f8d5a1-7c9b-4e12-8f3a-9d2c1e4b5a6f",
+  "supplierName": "Bounty Fresh Farms",
+  "farmOrigin": "Bulacan Farm 3",
+  "plateNumber": "ABC-1234",
+  "driverName": "Mang Jose",
+  "truckSealNumber": "SEAL-99881",
+  "truckingCompany": "Trans-Agri Logistics Inc.",
+  "helper1": "Kiko",
+  "helper2": "Noli",
+  "totalCoops": 500,
+  "broilerAge": 32,
+  "building": "Building 2",
+  "penNumber": "Pen 4",
+  "sex": "M/F",
+  "arrivalTime": "2026-11-26T06:00:00",
+  "unloadingStart": "2026-11-26T06:15:00",
+  "unloadingEnd": "2026-11-26T07:00:00",
+  "deliveredHeads": 5000,
+  "actualDoa": 15,
+  "actualDaa": 12,
+  "netLiveWeightKg": 8500.00,
+  "remarks": "Smooth delivery, birds healthy and alert."
+}
+```
+- **Response `201 Created`**:
+```json
+{
+  "success": true,
+  "message": "Live chicken receiving record created successfully",
+  "data": {
+    "id": "c1f7b820-21a4-4f2a-8991-6cbbcf82b012",
+    "receivingNumber": "LCR-2026-0001",
+    "productionOrderId": "e4f8d5a1-7c9b-4e12-8f3a-9d2c1e4b5a6f",
+    "productionOrderNumber": "PROD-2026-0001",
+    "supplierName": "Bounty Fresh Farms",
+    "farmOrigin": "Bulacan Farm 3",
+    "plateNumber": "ABC-1234",
+    "driverName": "Mang Jose",
+    "truckSealNumber": "SEAL-99881",
+    "truckingCompany": "Trans-Agri Logistics Inc.",
+    "helper1": "Kiko",
+    "helper2": "Noli",
+    "totalCoops": 500,
+    "broilerAge": 32,
+    "building": "Building 2",
+    "penNumber": "Pen 4",
+    "sex": "M/F",
+    "arrivalTime": "2026-11-26T06:00:00",
+    "unloadingStart": "2026-11-26T06:15:00",
+    "unloadingEnd": "2026-11-26T07:00:00",
+    "deliveredHeads": 5000,
+    "actualDoa": 15,
+    "doaAllowanceRate": 0.003300,
+    "doaAllowanceHeads": 17,
+    "doaExceeded": false,
+    "actualDoaRatePercent": 0.3,
+    "acceptedHeads": 4985,
+    "actualDaa": 12,
+    "daaAllowanceRate": 0.003300,
+    "daaAllowanceHeads": 16,
+    "daaExceeded": false,
+    "actualDaaRatePercent": 0.241,
+    "availableHeads": 4973,
+    "netLiveWeightKg": 8500.00,
+    "averageLiveWeightKg": 1.700,
+    "remarks": "Smooth delivery, birds healthy and alert.",
+    "receivedById": "b2f6b820-11a4-4f2a-8991-6cbbcf82b099",
+    "receivedByName": "Juan LineLeader",
+    "createdAt": "2026-11-26T07:05:00",
+    "updatedAt": "2026-11-26T07:05:00"
+  }
+}
+```
+
+##### B. Order Receiving Summary (`GET /api/production/receiving/order/{orderId}/summary`)
+- **Headers**: `Authorization: Bearer <JWT>`
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "message": "Receiving summary retrieved successfully",
+  "data": {
+    "productionOrderId": "e4f8d5a1-7c9b-4e12-8f3a-9d2c1e4b5a6f",
+    "productionOrderNumber": "PROD-2026-0001",
+    "productionDate": "2026-11-26",
+    "totalTrucks": 2,
+    "totalDeliveredHeads": 8000,
+    "totalActualDoa": 40,
+    "totalDoaAllowanceHeads": 27,
+    "totalAcceptedHeads": 7960,
+    "totalActualDaa": 20,
+    "totalDaaAllowanceHeads": 26,
+    "totalAvailableHeads": 7940,
+    "totalNetLiveWeightKg": 13600.00,
+    "overallAverageLiveWeightKg": 1.700,
+    "overallDoaRatePercent": 0.5,
+    "overallDaaRatePercent": 0.251,
+    "totalDoaExceededTrucks": 1,
+    "totalDaaExceededTrucks": 0,
+    "trucks": [ ... ]
+  }
+}
+```
+
+---
+
+### 8.5 Phase 3 – Hourly Production Monitoring
+
+The Line Leader records hourly production logs across standard 8-hour production shifts. Rated capacity for Line 1 is 2,000 heads/hour.
+
+#### 1. Core Operating Principles & Formulas
+- **Time Slots**: Each record (`production_hourly_logs`) represents a specific hourly time window (e.g. `07:00 - 08:00`).
+- **Overlap Prevention**: Enforces strict unique and non-overlapping interval constraints per daily production order (`start_time < end_time` and no overlapping ranges).
+- **Target and Variance Formulas**:
+  $$\text{Variance Heads} = \text{Actual Heads} - \text{Target Heads}$$
+  $$\text{Variance Percentage} = \frac{\text{Actual Heads} - \text{Target Heads}}{\text{Target Heads}} \times 100\%$$
+  $$\text{Target Achievement Rate} = \frac{\text{Actual Heads}}{\text{Target Heads}} \times 100\%$$
+- **Statuses Supported**:
+  - `RECORDED`: Active production during this hour.
+  - `BREAK`: Scheduled lunch/sanitation break ($\text{Target} = 0, \text{Actual} = 0$).
+  - `STOPPED`: Production halted/halted during this period.
+  - `PENDING`: Pre-generated shift template slot awaiting actual input.
+- **Automatic Parent Order Synchronization**:
+  - Whenever an hourly log is created, updated, or deleted, `production_orders.actual_heads_processed` is automatically synchronized with $\sum \text{actual\_heads}$ for all active logs.
+- **Missing Interval Detection**:
+  - Analyzes the planned shift operating window (e.g. `07:00` to `16:00`), detecting unrecorded gaps before the first hour, between consecutive hours, remaining time before shift end, and any slots remaining in `PENDING` state.
+- **Lock Protection**:
+  - Logs cannot be added, modified, or removed once the parent production order is `CLOSED`.
+
+---
+
+#### 2. Database Schema (Flyway V26)
+
+Managed via [`V26__create_production_hourly_logs_table.sql`](file:///C:/Users/Owner/Desktop/MST%20ONE/Backend/mstone/src/main/resources/db/migration/V26__create_production_hourly_logs_table.sql):
+
+##### `production_hourly_logs`
+- `id`: UUID (Primary Key)
+- `production_order_id`: UUID NOT NULL (FK -> `production_orders.id` ON DELETE CASCADE)
+- `time_slot_label`: VARCHAR(50) (e.g. `07:00 - 08:00`)
+- `start_time`: TIME NOT NULL
+- `end_time`: TIME NOT NULL
+- `target_heads`: INTEGER NOT NULL DEFAULT 2000 CHECK (target_heads >= 0)
+- `actual_heads`: INTEGER NOT NULL DEFAULT 0 CHECK (actual_heads >= 0)
+- `variance_heads`: INTEGER NOT NULL DEFAULT 0
+- `variance_percentage`: NUMERIC(6, 2)
+- `target_achievement_rate`: NUMERIC(6, 2)
+- `status`: VARCHAR(30) NOT NULL DEFAULT 'RECORDED' CHECK (`RECORDED`, `BREAK`, `STOPPED`, `PENDING`)
+- `remarks`: TEXT
+- `recorded_by`: UUID (FK -> `employees.id`)
+- `created_at`, `updated_at`: TIMESTAMPTZ
+- Constraints: `start_time < end_time`, UNIQUE(`production_order_id`, `start_time`, `end_time`)
+
+---
+
+#### 3. Endpoints Directory (`/api/production/hourly-logs`)
+
+| Method | Endpoint | Description | Request / Query Params | Who Has Access |
+|---|---|---|---|---|
+| `POST` | `/api/production/hourly-logs` | Record an hourly production entry | `HourlyLogCreateRequest` | Line Leader, Supervisor, Admin |
+| `GET` | `/api/production/hourly-logs` | List hourly logs with optional filters | `?orderId=...&status=...&startTime=...&endTime=...` | Production Viewers |
+| `GET` | `/api/production/hourly-logs/{id}` | Get hourly log detail by ID | None | Production Viewers |
+| `PUT` | `/api/production/hourly-logs/{id}` | Update hourly production log entry | `HourlyLogUpdateRequest` | Line Leader, Supervisor, Admin |
+| `DELETE` | `/api/production/hourly-logs/{id}` | Delete hourly production log entry | None | Line Leader, Supervisor, Admin |
+| `GET` | `/api/production/hourly-logs/order/{orderId}` | **Order hourly monitoring & missing intervals summary** | None | Production Viewers |
+| `POST` | `/api/production/hourly-logs/order/{orderId}/generate-slots` | **Pre-generate shift hourly slots** with scheduled break | `?shiftStart=07:00&operatingHours=8&breakIndex=4` | Line Leader, Supervisor, Admin |
+
+---
+
+#### 4. Example Payloads & Responses
+
+##### A. Record Hourly Log (`POST /api/production/hourly-logs`)
+- **Headers**: `Authorization: Bearer <JWT>`, `Content-Type: application/json`
+- **Request Body**:
+```json
+{
+  "productionOrderId": "e4f8d5a1-7c9b-4e12-8f3a-9d2c1e4b5a6f",
+  "startTime": "07:00:00",
+  "endTime": "08:00:00",
+  "timeSlotLabel": "07:00 - 08:00",
+  "targetHeads": 2000,
+  "actualHeads": 1950,
+  "status": "RECORDED",
+  "remarks": "Line running smoothly, standard initial calibration."
+}
+```
+- **Response `201 Created`**:
+```json
+{
+  "success": true,
+  "message": "Hourly production log recorded successfully",
+  "data": {
+    "id": "f5e9d3a1-2b4c-4e89-9a11-8c4d2e1b3a5f",
+    "productionOrderId": "e4f8d5a1-7c9b-4e12-8f3a-9d2c1e4b5a6f",
+    "productionOrderNumber": "PROD-2026-0001",
+    "productionDate": "2026-11-26",
+    "timeSlotLabel": "07:00 - 08:00",
+    "startTime": "07:00:00",
+    "endTime": "08:00:00",
+    "targetHeads": 2000,
+    "actualHeads": 1950,
+    "varianceHeads": -50,
+    "variancePercentage": -2.50,
+    "targetAchievementRate": 97.50,
+    "status": "RECORDED",
+    "remarks": "Line running smoothly, standard initial calibration.",
+    "recordedById": "b2f6b820-11a4-4f2a-8991-6cbbcf82b099",
+    "recordedByName": "Juan LineLeader",
+    "createdAt": "2026-11-26T08:05:00",
+    "updatedAt": "2026-11-26T08:05:00"
+  }
+}
+```
+
+##### B. Order Hourly Monitoring & Missing Intervals (`GET /api/production/hourly-logs/order/{orderId}`)
+- **Headers**: `Authorization: Bearer <JWT>`
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "message": "Order hourly monitoring retrieved successfully",
+  "data": {
+    "productionOrderId": "e4f8d5a1-7c9b-4e12-8f3a-9d2c1e4b5a6f",
+    "productionOrderNumber": "PROD-2026-0001",
+    "productionDate": "2026-11-26",
+    "productionLine": "Line 1",
+    "orderStatus": "IN_PROGRESS",
+    "orderTargetHeads": 12000,
+    "actualHeadsProcessed": 7500,
+    "orderProgressPercentage": 62.50,
+    "totalHourlyTargetHeads": 8000,
+    "totalHourlyActualHeads": 7500,
+    "totalVarianceHeads": -500,
+    "overallHourlyAchievementRate": 93.75,
+    "totalLogsRecorded": 5,
+    "operatingHoursRecorded": 4,
+    "breakHours": 1,
+    "stoppedHours": 0,
+    "pendingHours": 0,
+    "logs": [
+      {
+        "id": "...",
+        "timeSlotLabel": "07:00 - 08:00",
+        "startTime": "07:00:00",
+        "endTime": "08:00:00",
+        "targetHeads": 2000,
+        "actualHeads": 1900,
+        "varianceHeads": -100,
+        "variancePercentage": -5.00,
+        "targetAchievementRate": 95.00,
+        "status": "RECORDED"
+      },
+      {
+        "id": "...",
+        "timeSlotLabel": "11:00 - 12:00",
+        "startTime": "11:00:00",
+        "endTime": "12:00:00",
+        "targetHeads": 0,
+        "actualHeads": 0,
+        "varianceHeads": 0,
+        "variancePercentage": 0.00,
+        "targetAchievementRate": 0.00,
+        "status": "BREAK",
+        "remarks": "Scheduled Lunch Break"
+      }
+    ],
+    "missingIntervals": [
+      {
+        "startTime": "12:00:00",
+        "endTime": "16:00:00",
+        "timeSlotLabel": "12:00 - 16:00",
+        "reason": "Remaining unrecorded interval before scheduled shift end"
+      }
+    ]
+  }
+}
+```
+
+##### C. Pre-Generate Standard Shift Slots (`POST /api/production/hourly-logs/order/{orderId}/generate-slots`)
+- **Headers**: `Authorization: Bearer <JWT>`
+- **Query Params**: `shiftStart=07:00&operatingHours=8&breakIndex=4`
+- **Response `201 Created`**: Pre-generates 9 consecutive 1-hour slots (`07:00-08:00`, `08:00-09:00`, ..., `11:00-12:00 BREAK`, ..., `15:00-16:00`), each ready with status `PENDING` (or `BREAK`), allowing the Line Leader to update actual counts directly each hour.
+
+---
+
+### 8.6 Phase 4 – Downtime Monitoring
+
+Downtime is monitored independently of hourly production, recording incident durations, equipment affected, root causes, and corrective actions taken during plant stoppages.
+
+#### 1. Core Operating Principles & Formulas
+- **Independent Tracking**: Downtime events (`production_downtime_events`) are logged with exact timestamps and mapped to standard master categories (`production_downtime_categories`).
+- **Standard Master Categories (Seeded in V27)**:
+  1. `EQUIPMENT_BREAKDOWN` – Equipment Breakdown
+  2. `ELECTRICAL_INTERRUPTION` – Electrical Interruption
+  3. `WATER_INTERRUPTION` – Water Interruption
+  4. `RAW_MATERIAL_SHORTAGE` – Raw Material Shortage
+  5. `LABOR_SHORTAGE` – Labor Shortage
+  6. `CLEANING_AND_SANITATION` – Cleaning and Sanitation
+  7. `OPERATIONAL_ADJUSTMENT` – Operational Adjustment
+  8. `OTHER` – Other
+- **Duration Formula**:
+  $$\text{Duration (Minutes)} = \max(1, \text{Minutes Between}(\text{StartTime}, \text{EndTime}))$$
+- **Category Percentage Breakdown Formula**:
+  $$\text{Category Downtime \%} = \frac{\sum \text{Duration for Category}}{\text{Total Order Downtime Minutes}} \times 100\%$$
+- **Duration Formatting**:
+  - Automatically formats totals as human-readable durations (e.g. `1h 35m`, `45m`, `0m`).
+- **Sequential Identification**:
+  - Automatically assigns unique document numbers per plant calendar year: `DT-YYYY-0001` (e.g. `DT-2026-0001`).
+- **Lock Protection**:
+  - Downtime incidents cannot be created, updated, or deleted once the parent Daily Production Order has been marked `CLOSED`.
+
+---
+
+#### 2. Database Schema (Flyway V27)
+
+Managed via [`V27__create_production_downtime_tables.sql`](file:///C:/Users/Owner/Desktop/MST%20ONE/Backend/mstone/src/main/resources/db/migration/V27__create_production_downtime_tables.sql):
+
+##### `production_downtime_categories`
+- `id`: UUID (Primary Key)
+- `category_code`: VARCHAR(50) NOT NULL UNIQUE
+- `category_name`: VARCHAR(100) NOT NULL
+- `description`: TEXT
+- `is_active`: BOOLEAN NOT NULL DEFAULT true
+- `display_order`: INTEGER NOT NULL DEFAULT 0
+- `created_at`, `updated_at`: TIMESTAMPTZ
+
+##### `production_downtime_events`
+- `id`: UUID (Primary Key)
+- `event_number`: VARCHAR(50) NOT NULL UNIQUE (e.g. `DT-2026-0001`)
+- `production_order_id`: UUID NOT NULL (FK -> `production_orders.id` ON DELETE CASCADE)
+- `downtime_category_id`: UUID NOT NULL (FK -> `production_downtime_categories.id` ON DELETE RESTRICT)
+- `start_time`: TIMESTAMPTZ NOT NULL
+- `end_time`: TIMESTAMPTZ NOT NULL
+- `duration_minutes`: INTEGER NOT NULL CHECK (duration_minutes > 0)
+- `equipment_affected`: VARCHAR(150)
+- `action_taken`: TEXT
+- `description`: TEXT
+- `recorded_by`: UUID (FK -> `employees.id`)
+- `created_at`, `updated_at`: TIMESTAMPTZ
+- Constraints: `start_time < end_time`
+
+---
+
+#### 3. Endpoints Directory (`/api/production/downtime`)
+
+| Method | Endpoint | Description | Request / Query Params | Who Has Access |
+|---|---|---|---|---|
+| `GET` | `/api/production/downtime/categories` | List downtime master categories | `?includeInactive=true/false` | Production Viewers |
+| `POST` | `/api/production/downtime/categories` | Create new downtime category | `DowntimeCategoryCreateRequest` | Production Supervisor, Admin |
+| `POST` | `/api/production/downtime/events` | Record a downtime incident | `DowntimeEventCreateRequest` | Line Leader, Supervisor, Admin |
+| `GET` | `/api/production/downtime/events` | List downtime events with filters | `?orderId=...&categoryId=...&startDate=...&endDate=...` | Production Viewers |
+| `GET` | `/api/production/downtime/events/{id}` | Get downtime incident details | None | Production Viewers |
+| `PUT` | `/api/production/downtime/events/{id}` | Update downtime incident | `DowntimeEventUpdateRequest` | Line Leader, Supervisor, Admin |
+| `DELETE` | `/api/production/downtime/events/{id}` | Delete downtime incident | None | Line Leader, Supervisor, Admin |
+| `GET` | `/api/production/downtime/order/{orderId}/summary` | **Order downtime summary & category breakdown** | None | Production Viewers |
+
+---
+
+#### 4. Example Payloads & Responses
+
+##### A. Record Downtime Incident (`POST /api/production/downtime/events`)
+- **Headers**: `Authorization: Bearer <JWT>`, `Content-Type: application/json`
+- **Request Body**:
+```json
+{
+  "productionOrderId": "e4f8d5a1-7c9b-4e12-8f3a-9d2c1e4b5a6f",
+  "downtimeCategoryId": "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d",
+  "startTime": "2026-11-26T09:15:00",
+  "endTime": "2026-11-26T09:40:00",
+  "equipmentAffected": "Scalder #1",
+  "actionTaken": "Replaced heating element gasket and restarted burner",
+  "description": "Scalder temperature dropped below critical limit due to burner trip"
+}
+```
+- **Response `201 Created`**:
+```json
+{
+  "success": true,
+  "message": "Downtime incident recorded successfully",
+  "data": {
+    "id": "7f8a9b0c-1d2e-3f4a-5b6c-7d8e9f0a1b2c",
+    "eventNumber": "DT-2026-0001",
+    "productionOrderId": "e4f8d5a1-7c9b-4e12-8f3a-9d2c1e4b5a6f",
+    "productionOrderNumber": "PROD-2026-0001",
+    "productionDate": "2026-11-26",
+    "categoryId": "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d",
+    "categoryCode": "EQUIPMENT_BREAKDOWN",
+    "categoryName": "Equipment Breakdown",
+    "startTime": "2026-11-26T09:15:00",
+    "endTime": "2026-11-26T09:40:00",
+    "durationMinutes": 25,
+    "equipmentAffected": "Scalder #1",
+    "actionTaken": "Replaced heating element gasket and restarted burner",
+    "description": "Scalder temperature dropped below critical limit due to burner trip",
+    "recordedById": "b2f6b820-11a4-4f2a-8991-6cbbcf82b099",
+    "recordedByName": "Juan LineLeader",
+    "createdAt": "2026-11-26T09:45:00",
+    "updatedAt": "2026-11-26T09:45:00"
+  }
+}
+```
+
+##### B. Order Downtime Summary & Category Breakdown (`GET /api/production/downtime/order/{orderId}/summary`)
+- **Headers**: `Authorization: Bearer <JWT>`
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "message": "Order downtime summary retrieved successfully",
+  "data": {
+    "productionOrderId": "e4f8d5a1-7c9b-4e12-8f3a-9d2c1e4b5a6f",
+    "productionOrderNumber": "PROD-2026-0001",
+    "productionDate": "2026-11-26",
+    "productionLine": "Line 1",
+    "orderStatus": "IN_PROGRESS",
+    "totalDowntimeIncidents": 3,
+    "totalDowntimeMinutes": 60,
+    "totalDowntimeFormatted": "1h",
+    "categoryBreakdown": [
+      {
+        "categoryId": "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d",
+        "categoryCode": "EQUIPMENT_BREAKDOWN",
+        "categoryName": "Equipment Breakdown",
+        "incidentCount": 2,
+        "totalMinutes": 45,
+        "percentageOfTotalDowntime": 75.00
+      },
+      {
+        "categoryId": "b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e",
+        "categoryCode": "ELECTRICAL_INTERRUPTION",
+        "categoryName": "Electrical Interruption",
+        "incidentCount": 1,
+        "totalMinutes": 15,
+        "percentageOfTotalDowntime": 25.00
+      }
+    ],
+    "events": [ ... ]
+  }
+}
+```
+
+---
+
+### 8.7 Phase 5 – QA Inspection & Classification
+
+The QA Inspection module records defect reasons, carcass classifications (`FCB`, `FCC`, `FULLY_CONDEMNED`), parts recovery weights, and order-level QA summaries evaluated against updated standard allowance rates (**4.0% for FCB**, **1.0% for FCC**).
+
+#### 1. Core Operating Principles & Formulas
+
+- **Product Dispositions (Mutually Exclusive Classification)**:
+  - **`FCB` (Factory Condemned Bird - Whole Retained)**: Whole dressed chicken downgraded/retained for plant-level disposal or specific secondary handling.
+  - **`FCC` (Factory Condemned Cut-up - Parts Recovery)**: Carcass unsuitable for whole sale, but usable portions (breast, wings, thighs, legs) are salvaged, and remaining condemned portions are weighed.
+  - **`FULLY_CONDEMNED`**: Unfit for consumption; entire carcass condemned and weighed.
+- **Updated Standard Allowance Rates (Phase 5 Override)**:
+  - **FCB Allowance Rate**: **4.0% (`0.040000`)** of daily processed heads.
+    $$\text{FCB Allowance Heads} = \text{round}(\text{Daily Processed Heads} \times 0.04)$$
+  - **FCC Allowance Rate**: **1.0% (`0.010000`)** of daily processed heads.
+    $$\text{FCC Allowance Heads} = \text{round}(\text{Daily Processed Heads} \times 0.01)$$
+  - **Exceeded Flag Rules**:
+    $$\text{fcbExceeded} = (\text{Total FCB Heads} > \text{FCB Allowance Heads})$$
+    $$\text{fccExceeded} = (\text{Total FCC Heads} > \text{FCC Allowance Heads})$$
+- **Single-Counting Integrity (No Double Counting)**:
+  - An inspection batch may list multiple defect reasons (e.g. `QA-001 Broken Bones` and `QA-002 Cuts and Tears`), but each carcass belongs strictly to **one** disposition (`FCB`, `FCC`, or `FULLY_CONDEMNED`).
+  - Total unique defective carcass count:
+    $$\text{Total Unique Defective Heads} = \text{Total FCB Heads} + \text{Total FCC Heads} + \text{Total Fully Condemned Heads}$$
+- **12 Master Defect Reasons (Seeded in Flyway V28)**:
+  1. `QA-001` – Disjointed / Broken Bones with Hematoma
+  2. `QA-002` – Cuts and Tears
+  3. `QA-003` – Severely Emaciated
+  4. `QA-004` – Skin Nodules
+  5. `QA-005` – Breast Blisters
+  6. `QA-006` – Ammonia Burn
+  7. `QA-007` – Bile Stain
+  8. `QA-008` – Scratching
+  9. `QA-009` – Abscess
+  10. `QA-010` – Underbled
+  11. `QA-011` – Cannibalism
+  12. `QA-012` – Hematoma
+
+---
+
+#### 2. Endpoints Summary
+
+| Method | Endpoint | Description | Permitted Roles |
+|---|---|---|---|
+| `GET` | `/api/production/qa/defect-reasons` | List defect reasons | All Production View roles |
+| `POST` | `/api/production/qa/defect-reasons` | Create defect reason | QA, Production Supervisor, Admin, CEO, COO |
+| `POST` | `/api/production/qa/inspections` | Record QA inspection batch | QA, Production Supervisor, Admin, CEO, COO |
+| `GET` | `/api/production/qa/inspections` | Filter inspections (`orderId`, `disposition`, `startDate`, `endDate`) | All Production View roles |
+| `GET` | `/api/production/qa/inspections/{id}` | Get inspection details by ID | All Production View roles |
+| `PUT` | `/api/production/qa/inspections/{id}` | Update QA inspection batch | QA, Production Supervisor, Admin, CEO, COO |
+| `DELETE` | `/api/production/qa/inspections/{id}` | Delete QA inspection batch | QA, Production Supervisor, Admin, CEO, COO |
+| `GET` | `/api/production/qa/order/{orderId}/summary` | Order QA summary (FCB 4%, FCC 1%, exceeded flags, defect breakdown) | All Production View roles |
+
+---
+
+#### 3. Endpoint Specifications & JSON Payloads
+
+##### A. Record QA Inspection Batch (`POST /api/production/qa/inspections`)
+- **Headers**: `Authorization: Bearer <JWT>`
+- **Request Body (FCC with Parts Recovery)**:
+```json
+{
+  "productionOrderId": "e4f8d5a1-7c9b-4e12-8f3a-9d2c1e4b5a6f",
+  "disposition": "FCC",
+  "affectedHeads": 50,
+  "defectReasonIds": [
+    "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d",
+    "b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e"
+  ],
+  "recoveredPartsWeightKg": 45.500,
+  "condemnedPartsWeightKg": 12.200,
+  "recoveryDetails": [
+    {
+      "partName": "Wings",
+      "weightKg": 20.000,
+      "remarks": "Salvaged wings from bruised carcasses"
+    },
+    {
+      "partName": "Thighs",
+      "weightKg": 25.500,
+      "remarks": "Salvaged thighs"
+    }
+  ],
+  "remarks": "Batch inspected during hour 3",
+  "inspectedAt": "2026-11-26T10:15:00"
+}
+```
+
+##### B. Order QA Summary (`GET /api/production/qa/order/{orderId}/summary`)
+- **Headers**: `Authorization: Bearer <JWT>`
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "message": "Order QA summary retrieved successfully",
+  "data": {
+    "productionOrderId": "e4f8d5a1-7c9b-4e12-8f3a-9d2c1e4b5a6f",
+    "productionOrderNumber": "PROD-2026-0001",
+    "productionDate": "2026-11-26",
+    "orderStatus": "IN_PROGRESS",
+    "dailyProcessedHeads": 12000,
+    "totalInspectionsCount": 3,
+    "fcbAllowanceRate": 0.040000,
+    "fcbAllowanceHeads": 480,
+    "totalFcbHeads": 450,
+    "fcbRatePercent": 3.75,
+    "fcbExceeded": false,
+    "fccAllowanceRate": 0.010000,
+    "fccAllowanceHeads": 120,
+    "totalFccHeads": 80,
+    "fccRatePercent": 0.67,
+    "fccExceeded": false,
+    "totalFccRecoveredWeightKg": 70.000,
+    "totalFccCondemnedWeightKg": 15.000,
+    "totalFullyCondemnedHeads": 50,
+    "totalFullyCondemnedWeightKg": 75.000,
+    "condemnationRatePercent": 0.42,
+    "totalUniqueDefectiveHeads": 580,
+    "defectFrequencies": [
+      {
+        "reasonId": "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d",
+        "reasonCode": "QA-001",
+        "reasonName": "Disjointed / Broken Bones with Hematoma",
+        "occurrenceBatches": 2,
+        "affectedHeadsTotal": 380
+      },
+      {
+        "reasonId": "b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e",
+        "reasonCode": "QA-002",
+        "reasonName": "Cuts and Tears",
+        "occurrenceBatches": 1,
+        "affectedHeadsTotal": 150
+      }
+    ],
+    "inspections": [ ... ]
+  }
+}
+```
+
+---
+
+### 8.8 Phase 6 – Daily Production Output & Reconciliation
+
+The Daily Production Output module records one consolidated dressed chicken weight and product disposition record per production order, calculates dressing and saleable product yields, and verifies daily head balance reconciliation.
+
+#### 1. Core Operating Principles & Formulas
+
+- **Consolidated Daily Output Record**:
+  - Exactly **one** consolidated output record per production order (`production_outputs`).
+  - Recorded by the Line Leader, Production Supervisor, or Admin upon completion of daily processing.
+  - Locked when the production order is `CLOSED`.
+- **Daily Output Reconciliation Formula**:
+  $$\text{Total Classified Heads} = \text{Regular Whole Heads} + \text{FCB Heads} + \text{FCC Heads} + \text{Fully Condemned Heads}$$
+  $$\text{Reconciliation Variance Heads} = \text{Heads Processed} - \text{Total Classified Heads}$$
+  $$\text{isReconciled} = (\text{Reconciliation Variance Heads} == 0)$$
+  - Prevents double-counting and ensures every processed chicken is accounted for in regular saleable whole stock, FCB retained, FCC parts recovery, or condemnation.
+- **Production Yield Indicators (Maintained Separately)**:
+  - **Dressing Yield (Operations Indicator)**:
+    $$\text{Dressing Yield \%} = \frac{\text{Dressed Weight (kg)}}{\text{Live Weight Processed (kg)}} \times 100$$
+  - **Saleable Product Yield (Commercial / Quality Indicator)**:
+    $$\text{Saleable Product Yield \%} = \frac{\text{Regular Whole Wt} + \text{FCB Wt} + \text{FCC Recovered Wt}}{\text{Live Weight Processed (kg)}} \times 100$$
+- **Automatic QA Integration (`autoPopulateFromQa = true`)**:
+  - Line Leaders can set `autoPopulateFromQa: true` to automatically pull aggregated QA numbers (`fcbHeads`, `fccHeads`, `fccRecoveredWeightKg`, `fccCondemnedWeightKg`, `fullyCondemnedHeads`, `fullyCondemnedWeightKg`) from recorded QA inspections.
+
+---
+
+#### 2. Endpoints Summary
+
+| Method | Endpoint | Description | Permitted Roles |
+|---|---|---|---|
+| `POST` | `/api/production/outputs` | Record consolidated daily production output | Line Leader, Supervisor, Admin, CEO, COO |
+| `GET` | `/api/production/outputs` | List production outputs with filters (`orderId`, `startDate`, `endDate`) | All Production View roles |
+| `GET` | `/api/production/outputs/{id}` | Get production output by ID | All Production View roles |
+| `GET` | `/api/production/outputs/order/{orderId}` | Get production output for a specific order | All Production View roles |
+| `PUT` | `/api/production/outputs/{id}` | Update production output | Line Leader, Supervisor, Admin, CEO, COO |
+| `DELETE` | `/api/production/outputs/{id}` | Delete production output | Line Leader, Supervisor, Admin, CEO, COO |
+| `GET` | `/api/production/outputs/order/{orderId}/reconciliation` | Preview reconciliation balance and yields | All Production View roles |
+
+---
+
+#### 3. Endpoint Specifications & JSON Payloads
+
+##### A. Record Consolidated Output (`POST /api/production/outputs`)
+- **Headers**: `Authorization: Bearer <JWT>`
+- **Request Body**:
+```json
+{
+  "productionOrderId": "e4f8d5a1-7c9b-4e12-8f3a-9d2c1e4b5a6f",
+  "headsProcessed": 12000,
+  "liveWeightProcessedKg": 24000.000,
+  "dressedWeightKg": 17760.000,
+  "regularWholeHeads": 11855,
+  "regularWholeWeightKg": 17500.000,
+  "fcbHeads": 80,
+  "fcbWeightKg": 120.000,
+  "fccHeads": 40,
+  "fccRecoveredWeightKg": 50.000,
+  "fccCondemnedWeightKg": 10.000,
+  "fullyCondemnedHeads": 25,
+  "fullyCondemnedWeightKg": 37.500,
+  "autoPopulateFromQa": false,
+  "remarks": "Standard daily production completed. All heads balanced.",
+  "recordedAt": "2026-11-26T17:30:00"
+}
+```
+- **Response `201 Created`**:
+```json
+{
+  "success": true,
+  "message": "Daily production output recorded successfully",
+  "data": {
+    "id": "c1d2e3f4-a5b6-7c8d-9e0f-1a2b3c4d5e6f",
+    "outputNumber": "POUT-2026-0001",
+    "productionOrderId": "e4f8d5a1-7c9b-4e12-8f3a-9d2c1e4b5a6f",
+    "productionOrderNumber": "PROD-2026-0001",
+    "productionDate": "2026-11-26",
+    "headsProcessed": 12000,
+    "liveWeightProcessedKg": 24000.000,
+    "dressedWeightKg": 17760.000,
+    "regularWholeHeads": 11855,
+    "regularWholeWeightKg": 17500.000,
+    "fcbHeads": 80,
+    "fcbWeightKg": 120.000,
+    "fccHeads": 40,
+    "fccRecoveredWeightKg": 50.000,
+    "fccCondemnedWeightKg": 10.000,
+    "fullyCondemnedHeads": 25,
+    "fullyCondemnedWeightKg": 37.500,
+    "dressingYieldPercent": 74.00,
+    "saleableProductYieldPercent": 73.63,
+    "isReconciled": true,
+    "reconciliationVarianceHeads": 0,
+    "remarks": "Standard daily production completed. All heads balanced.",
+    "recordedByName": "Juan Dela Cruz",
+    "recordedAt": "2026-11-26T17:30:00"
+  }
+}
+```
+
+##### B. Reconciliation Preview (`GET /api/production/outputs/order/{orderId}/reconciliation`)
+- **Headers**: `Authorization: Bearer <JWT>`
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "message": "Production output reconciliation retrieved successfully",
+  "data": {
+    "productionOrderId": "e4f8d5a1-7c9b-4e12-8f3a-9d2c1e4b5a6f",
+    "productionOrderNumber": "PROD-2026-0001",
+    "productionDate": "2026-11-26",
+    "headsProcessed": 12000,
+    "regularWholeHeads": 11855,
+    "fcbHeads": 80,
+    "fccHeads": 40,
+    "fullyCondemnedHeads": 25,
+    "totalClassifiedHeads": 12000,
+    "reconciliationVarianceHeads": 0,
+    "isReconciled": true,
+    "liveWeightProcessedKg": 24000.000,
+    "dressedWeightKg": 17760.000,
+    "dressingYieldPercent": 74.00,
+    "saleableProductYieldPercent": 73.63,
+    "qaFcbHeadsRecorded": 80,
+    "qaFccHeadsRecorded": 40,
+    "qaFullyCondemnedHeadsRecorded": 25,
+    "qaFccRecoveredWeightKg": 50.000,
+    "qaFccCondemnedWeightKg": 10.000,
+    "qaFullyCondemnedWeightKg": 37.500,
+    "reconciliationStatusMessage": "Reconciliation Balanced: Processed heads (12000) equal classified heads (12000)"
+  }
+}
+```

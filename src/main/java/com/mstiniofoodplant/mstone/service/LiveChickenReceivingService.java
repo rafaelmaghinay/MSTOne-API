@@ -1,0 +1,437 @@
+package com.mstiniofoodplant.mstone.service;
+
+import com.mstiniofoodplant.mstone.dto.production.LiveChickenReceiptCreateRequest;
+import com.mstiniofoodplant.mstone.dto.production.LiveChickenReceiptResponse;
+import com.mstiniofoodplant.mstone.dto.production.LiveChickenReceiptUpdateRequest;
+import com.mstiniofoodplant.mstone.dto.production.LiveChickenReceivingSummaryResponse;
+import com.mstiniofoodplant.mstone.enums.ProductionOrderStatus;
+import com.mstiniofoodplant.mstone.model.Employees;
+import com.mstiniofoodplant.mstone.model.LiveChickenReceipt;
+import com.mstiniofoodplant.mstone.model.ProductionAuditLog;
+import com.mstiniofoodplant.mstone.model.ProductionOrder;
+import com.mstiniofoodplant.mstone.repository.EmployeesRepository;
+import com.mstiniofoodplant.mstone.repository.LiveChickenReceiptRepository;
+import com.mstiniofoodplant.mstone.repository.ProductionAuditLogRepository;
+import com.mstiniofoodplant.mstone.repository.ProductionOrderRepository;
+import com.mstiniofoodplant.mstone.security.CurrentUserResolver;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Service
+public class LiveChickenReceivingService {
+
+    private final LiveChickenReceiptRepository receiptRepository;
+    private final ProductionOrderRepository orderRepository;
+    private final ProductionAuditLogRepository auditLogRepository;
+    private final EmployeesRepository employeesRepository;
+    private final CurrentUserResolver currentUserResolver;
+
+    public LiveChickenReceivingService(
+            LiveChickenReceiptRepository receiptRepository,
+            ProductionOrderRepository orderRepository,
+            ProductionAuditLogRepository auditLogRepository,
+            EmployeesRepository employeesRepository,
+            CurrentUserResolver currentUserResolver) {
+        this.receiptRepository = receiptRepository;
+        this.orderRepository = orderRepository;
+        this.auditLogRepository = auditLogRepository;
+        this.employeesRepository = employeesRepository;
+        this.currentUserResolver = currentUserResolver;
+    }
+
+    /**
+     * Records receiving of a single truck delivery.
+     */
+    @Transactional
+    public LiveChickenReceiptResponse createReceipt(LiveChickenReceiptCreateRequest request, HttpServletRequest httpRequest) {
+        currentUserResolver.requireProductionOperateAccess(httpRequest, "Recording live chicken truck receiving");
+        Employees currentEmployee = resolveEmployeeSilently(httpRequest);
+
+        ProductionOrder order = orderRepository.findById(request.getProductionOrderId())
+                .orElseThrow(() -> new IllegalArgumentException("Production order not found with ID: " + request.getProductionOrderId()));
+
+        if (order.getStatus() == ProductionOrderStatus.CLOSED) {
+            throw new IllegalStateException("Cannot add receiving records to a closed production order");
+        }
+
+        validateReceivingCounts(
+                request.getDeliveredHeads(),
+                request.getActualDoa(),
+                request.getActualDaa(),
+                request.getNetLiveWeightKg());
+
+        int year = order.getProductionDate() != null ? order.getProductionDate().getYear() : LocalDate.now().getYear();
+        String receivingNumber = generateReceivingNumber(year);
+
+        LiveChickenReceipt receipt = new LiveChickenReceipt();
+        receipt.setReceivingNumber(receivingNumber);
+        receipt.setProductionOrder(order);
+        receipt.setSupplierName(request.getSupplierName().trim());
+        receipt.setFarmOrigin(request.getFarmOrigin() != null ? request.getFarmOrigin().trim() : null);
+        receipt.setPlateNumber(request.getPlateNumber().trim().toUpperCase());
+        receipt.setDriverName(request.getDriverName() != null ? request.getDriverName().trim() : null);
+        receipt.setTruckSealNumber(request.getTruckSealNumber() != null ? request.getTruckSealNumber().trim() : null);
+        receipt.setTruckingCompany(request.getTruckingCompany() != null ? request.getTruckingCompany().trim() : null);
+        receipt.setHelper1(request.getHelper1() != null ? request.getHelper1().trim() : null);
+        receipt.setHelper2(request.getHelper2() != null ? request.getHelper2().trim() : null);
+        receipt.setTotalCoops(request.getTotalCoops());
+        receipt.setBroilerAge(request.getBroilerAge());
+        receipt.setBuilding(request.getBuilding() != null ? request.getBuilding().trim() : null);
+        receipt.setPenNumber(request.getPenNumber() != null ? request.getPenNumber().trim() : null);
+        receipt.setSex(normalizeSex(request.getSex()));
+        receipt.setArrivalTime(request.getArrivalTime() != null ? request.getArrivalTime() : LocalDateTime.now());
+        receipt.setUnloadingStart(request.getUnloadingStart());
+        receipt.setUnloadingEnd(request.getUnloadingEnd());
+
+        receipt.setDeliveredHeads(request.getDeliveredHeads());
+        receipt.setActualDoa(request.getActualDoa() != null ? request.getActualDoa() : 0);
+        receipt.setActualDaa(request.getActualDaa() != null ? request.getActualDaa() : 0);
+        receipt.setNetLiveWeightKg(request.getNetLiveWeightKg());
+
+        if (request.getDoaAllowanceRate() != null && request.getDoaAllowanceRate().compareTo(BigDecimal.ZERO) > 0) {
+            receipt.setDoaAllowanceRate(request.getDoaAllowanceRate());
+        }
+        if (request.getDaaAllowanceRate() != null && request.getDaaAllowanceRate().compareTo(BigDecimal.ZERO) > 0) {
+            receipt.setDaaAllowanceRate(request.getDaaAllowanceRate());
+        }
+
+        receipt.setRemarks(request.getRemarks());
+        receipt.setReceivedBy(currentEmployee);
+
+        // PrePersist will trigger recalculateAllowances()
+        LiveChickenReceipt saved = receiptRepository.save(receipt);
+
+        recordAuditLog(order, "live_chicken_receipts", saved.getId(), "CREATE", currentEmployee,
+                "Recorded live chicken truck delivery " + saved.getReceivingNumber() + " with " + saved.getDeliveredHeads() + " heads from " + saved.getSupplierName());
+
+        return toResponse(saved);
+    }
+
+    /**
+     * Updates an existing truck receiving record.
+     */
+    @Transactional
+    public LiveChickenReceiptResponse updateReceipt(UUID id, LiveChickenReceiptUpdateRequest request, HttpServletRequest httpRequest) {
+        currentUserResolver.requireProductionOperateAccess(httpRequest, "Updating live chicken receiving record");
+        Employees currentEmployee = resolveEmployeeSilently(httpRequest);
+
+        LiveChickenReceipt receipt = receiptRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Receiving record not found with ID: " + id));
+
+        if (receipt.getProductionOrder().getStatus() == ProductionOrderStatus.CLOSED) {
+            throw new IllegalStateException("Cannot update receiving records for a closed production order");
+        }
+
+        int delivered = request.getDeliveredHeads() != null ? request.getDeliveredHeads() : receipt.getDeliveredHeads();
+        int doa = request.getActualDoa() != null ? request.getActualDoa() : receipt.getActualDoa();
+        int daa = request.getActualDaa() != null ? request.getActualDaa() : receipt.getActualDaa();
+        BigDecimal weight = request.getNetLiveWeightKg() != null ? request.getNetLiveWeightKg() : receipt.getNetLiveWeightKg();
+
+        validateReceivingCounts(delivered, doa, daa, weight);
+
+        if (request.getSupplierName() != null) receipt.setSupplierName(request.getSupplierName().trim());
+        if (request.getFarmOrigin() != null) receipt.setFarmOrigin(request.getFarmOrigin().trim());
+        if (request.getPlateNumber() != null) receipt.setPlateNumber(request.getPlateNumber().trim().toUpperCase());
+        if (request.getDriverName() != null) receipt.setDriverName(request.getDriverName().trim());
+        if (request.getTruckSealNumber() != null) receipt.setTruckSealNumber(request.getTruckSealNumber().trim());
+        if (request.getTruckingCompany() != null) receipt.setTruckingCompany(request.getTruckingCompany().trim());
+        if (request.getHelper1() != null) receipt.setHelper1(request.getHelper1().trim());
+        if (request.getHelper2() != null) receipt.setHelper2(request.getHelper2().trim());
+        if (request.getTotalCoops() != null) receipt.setTotalCoops(request.getTotalCoops());
+        if (request.getBroilerAge() != null) receipt.setBroilerAge(request.getBroilerAge());
+        if (request.getBuilding() != null) receipt.setBuilding(request.getBuilding().trim());
+        if (request.getPenNumber() != null) receipt.setPenNumber(request.getPenNumber().trim());
+        if (request.getSex() != null) receipt.setSex(normalizeSex(request.getSex()));
+        if (request.getArrivalTime() != null) receipt.setArrivalTime(request.getArrivalTime());
+        if (request.getUnloadingStart() != null) receipt.setUnloadingStart(request.getUnloadingStart());
+        if (request.getUnloadingEnd() != null) receipt.setUnloadingEnd(request.getUnloadingEnd());
+
+        receipt.setDeliveredHeads(delivered);
+        receipt.setActualDoa(doa);
+        receipt.setActualDaa(daa);
+        receipt.setNetLiveWeightKg(weight);
+
+        if (request.getDoaAllowanceRate() != null) receipt.setDoaAllowanceRate(request.getDoaAllowanceRate());
+        if (request.getDaaAllowanceRate() != null) receipt.setDaaAllowanceRate(request.getDaaAllowanceRate());
+        if (request.getRemarks() != null) receipt.setRemarks(request.getRemarks());
+
+        LiveChickenReceipt updated = receiptRepository.save(receipt);
+
+        recordAuditLog(updated.getProductionOrder(), "live_chicken_receipts", updated.getId(), "UPDATE", currentEmployee,
+                "Updated receiving record " + updated.getReceivingNumber());
+
+        return toResponse(updated);
+    }
+
+    /**
+     * Retrieves receiving record by ID.
+     */
+    @Transactional(readOnly = true)
+    public LiveChickenReceiptResponse getReceiptById(UUID id, HttpServletRequest httpRequest) {
+        currentUserResolver.requireProductionViewAccess(httpRequest, "Viewing live chicken receipt");
+        LiveChickenReceipt receipt = receiptRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Receiving record not found with ID: " + id));
+        return toResponse(receipt);
+    }
+
+    /**
+     * Lists receiving records with optional filters.
+     */
+    @Transactional(readOnly = true)
+    public List<LiveChickenReceiptResponse> getReceipts(
+            UUID orderId,
+            String supplierName,
+            String plateNumber,
+            LocalDateTime startDate,
+            LocalDateTime endDate,
+            HttpServletRequest httpRequest) {
+        currentUserResolver.requireProductionViewAccess(httpRequest, "Listing live chicken receipts");
+        return receiptRepository.findFiltered(orderId, supplierName, plateNumber, startDate, endDate).stream()
+                .map(this::toResponse)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Aggregates live chicken receiving records per Daily Production Order.
+     */
+    @Transactional(readOnly = true)
+    public LiveChickenReceivingSummaryResponse getReceivingSummaryByOrderId(UUID orderId, HttpServletRequest httpRequest) {
+        currentUserResolver.requireProductionViewAccess(httpRequest, "Viewing daily receiving summary");
+
+        ProductionOrder order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new NoSuchElementException("Production order not found with ID: " + orderId));
+
+        List<LiveChickenReceipt> receipts = receiptRepository.findByProductionOrderIdOrderByArrivalTimeAsc(orderId);
+
+        LiveChickenReceivingSummaryResponse summary = new LiveChickenReceivingSummaryResponse();
+        summary.setProductionOrderId(order.getId());
+        summary.setProductionOrderNumber(order.getOrderNumber());
+        summary.setProductionDate(order.getProductionDate());
+        summary.setTotalTrucks(receipts.size());
+
+        int totalDelivered = 0;
+        int totalDoa = 0;
+        int totalDoaAllowance = 0;
+        int totalAccepted = 0;
+        int totalDaa = 0;
+        int totalDaaAllowance = 0;
+        int totalAvailable = 0;
+        BigDecimal totalNetWeight = BigDecimal.ZERO;
+        int doaExceededTrucks = 0;
+        int daaExceededTrucks = 0;
+
+        for (LiveChickenReceipt r : receipts) {
+            totalDelivered += (r.getDeliveredHeads() != null ? r.getDeliveredHeads() : 0);
+            totalDoa += (r.getActualDoa() != null ? r.getActualDoa() : 0);
+            totalDoaAllowance += (r.getDoaAllowanceHeads() != null ? r.getDoaAllowanceHeads() : 0);
+            totalAccepted += (r.getAcceptedHeads() != null ? r.getAcceptedHeads() : 0);
+            totalDaa += (r.getActualDaa() != null ? r.getActualDaa() : 0);
+            totalDaaAllowance += (r.getDaaAllowanceHeads() != null ? r.getDaaAllowanceHeads() : 0);
+            totalAvailable += (r.getAvailableHeads() != null ? r.getAvailableHeads() : 0);
+
+            if (r.getNetLiveWeightKg() != null) {
+                totalNetWeight = totalNetWeight.add(r.getNetLiveWeightKg());
+            }
+
+            if (Boolean.TRUE.equals(r.getDoaExceeded())) {
+                doaExceededTrucks++;
+            }
+            if (Boolean.TRUE.equals(r.getDaaExceeded())) {
+                daaExceededTrucks++;
+            }
+        }
+
+        summary.setTotalDeliveredHeads(totalDelivered);
+        summary.setTotalActualDoa(totalDoa);
+        summary.setTotalDoaAllowanceHeads(totalDoaAllowance);
+        summary.setTotalAcceptedHeads(totalAccepted);
+        summary.setTotalActualDaa(totalDaa);
+        summary.setTotalDaaAllowanceHeads(totalDaaAllowance);
+        summary.setTotalAvailableHeads(totalAvailable);
+        summary.setTotalNetLiveWeightKg(totalNetWeight.setScale(2, RoundingMode.HALF_UP));
+
+        if (totalDelivered > 0) {
+            summary.setOverallAverageLiveWeightKg(totalNetWeight.divide(BigDecimal.valueOf(totalDelivered), 3, RoundingMode.HALF_UP));
+            double doaRate = ((double) totalDoa / totalDelivered) * 100.0;
+            summary.setOverallDoaRatePercent(Math.round(doaRate * 1000.0) / 1000.0);
+        } else {
+            summary.setOverallAverageLiveWeightKg(BigDecimal.ZERO);
+            summary.setOverallDoaRatePercent(0.0);
+        }
+
+        if (totalAccepted > 0) {
+            double daaRate = ((double) totalDaa / totalAccepted) * 100.0;
+            summary.setOverallDaaRatePercent(Math.round(daaRate * 1000.0) / 1000.0);
+        } else {
+            summary.setOverallDaaRatePercent(0.0);
+        }
+
+        summary.setTotalDoaExceededTrucks(doaExceededTrucks);
+        summary.setTotalDaaExceededTrucks(daaExceededTrucks);
+        summary.setTrucks(receipts.stream().map(this::toResponse).collect(Collectors.toList()));
+
+        return summary;
+    }
+
+    /**
+     * Deletes a receiving record.
+     */
+    @Transactional
+    public void deleteReceipt(UUID id, HttpServletRequest httpRequest) {
+        currentUserResolver.requireProductionOperateAccess(httpRequest, "Deleting live chicken receiving record");
+        Employees currentEmployee = resolveEmployeeSilently(httpRequest);
+
+        LiveChickenReceipt receipt = receiptRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Receiving record not found with ID: " + id));
+
+        if (receipt.getProductionOrder().getStatus() == ProductionOrderStatus.CLOSED) {
+            throw new IllegalStateException("Cannot delete receiving records from a closed production order");
+        }
+
+        recordAuditLog(receipt.getProductionOrder(), "live_chicken_receipts", receipt.getId(), "DELETE", currentEmployee,
+                "Deleted receiving record " + receipt.getReceivingNumber());
+
+        receiptRepository.delete(receipt);
+    }
+
+    private void validateReceivingCounts(Integer delivered, Integer doa, Integer daa, BigDecimal netWeight) {
+        if (delivered == null || delivered <= 0) {
+            throw new IllegalArgumentException("Delivered heads must be greater than zero");
+        }
+        if (doa != null && (doa < 0 || doa > delivered)) {
+            throw new IllegalArgumentException("Actual DOA (" + doa + ") cannot be negative or greater than delivered heads (" + delivered + ")");
+        }
+        int accepted = delivered - (doa != null ? doa : 0);
+        if (daa != null && (daa < 0 || daa > accepted)) {
+            throw new IllegalArgumentException("Actual DAA (" + daa + ") cannot be negative or greater than accepted heads (" + accepted + ")");
+        }
+        if (netWeight == null || netWeight.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Net live weight must be greater than zero kg");
+        }
+    }
+
+    private String generateReceivingNumber(int year) {
+        String prefix = "LCR-" + year + "-";
+        List<String> topNumbers = receiptRepository.findTopReceivingNumbersByPrefix(prefix);
+        int nextSeq = 1;
+        if (!topNumbers.isEmpty()) {
+            String top = topNumbers.get(0);
+            try {
+                String seqStr = top.substring(prefix.length());
+                nextSeq = Integer.parseInt(seqStr) + 1;
+            } catch (Exception ignored) {
+            }
+        }
+        String formatted = String.format("%s%04d", prefix, nextSeq);
+        while (receiptRepository.findByReceivingNumber(formatted).isPresent()) {
+            nextSeq++;
+            formatted = String.format("%s%04d", prefix, nextSeq);
+        }
+        return formatted;
+    }
+
+    private Employees resolveEmployeeSilently(HttpServletRequest httpRequest) {
+        if (httpRequest == null) return null;
+        try {
+            return currentUserResolver.resolveCurrentEmployee(httpRequest);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void recordAuditLog(ProductionOrder order, String entityName, UUID entityId, String action, Employees performedBy, String details) {
+        ProductionAuditLog log = new ProductionAuditLog(order, entityName, entityId, action, performedBy, details);
+        auditLogRepository.save(log);
+    }
+
+    public static String normalizeSex(String sex) {
+        if (sex == null || sex.trim().isEmpty()) {
+            return null;
+        }
+        String s = sex.trim().toUpperCase();
+        if ("M".equals(s) || "F".equals(s) || "M/F".equals(s)) {
+            return s;
+        }
+        throw new IllegalArgumentException("Invalid sex: '" + sex + "'. Allowed values are 'M', 'F', or 'M/F'");
+    }
+
+    public LiveChickenReceiptResponse toResponse(LiveChickenReceipt r) {
+        LiveChickenReceiptResponse dto = new LiveChickenReceiptResponse();
+        dto.setId(r.getId());
+        dto.setReceivingNumber(r.getReceivingNumber());
+
+        if (r.getProductionOrder() != null) {
+            dto.setProductionOrderId(r.getProductionOrder().getId());
+            dto.setProductionOrderNumber(r.getProductionOrder().getOrderNumber());
+        }
+
+        dto.setSupplierName(r.getSupplierName());
+        dto.setFarmOrigin(r.getFarmOrigin());
+        dto.setPlateNumber(r.getPlateNumber());
+        dto.setDriverName(r.getDriverName());
+        dto.setTruckSealNumber(r.getTruckSealNumber());
+        dto.setTruckingCompany(r.getTruckingCompany());
+        dto.setHelper1(r.getHelper1());
+        dto.setHelper2(r.getHelper2());
+        dto.setTotalCoops(r.getTotalCoops());
+        dto.setBroilerAge(r.getBroilerAge());
+        dto.setBuilding(r.getBuilding());
+        dto.setPenNumber(r.getPenNumber());
+        dto.setSex(r.getSex());
+        dto.setArrivalTime(r.getArrivalTime());
+        dto.setUnloadingStart(r.getUnloadingStart());
+        dto.setUnloadingEnd(r.getUnloadingEnd());
+
+        dto.setDeliveredHeads(r.getDeliveredHeads());
+        dto.setActualDoa(r.getActualDoa());
+        dto.setAcceptedHeads(r.getAcceptedHeads());
+        dto.setActualDaa(r.getActualDaa());
+        dto.setAvailableHeads(r.getAvailableHeads());
+
+        dto.setNetLiveWeightKg(r.getNetLiveWeightKg());
+        dto.setAverageLiveWeightKg(r.getAverageLiveWeightKg());
+
+        dto.setDoaAllowanceRate(r.getDoaAllowanceRate());
+        dto.setDoaAllowanceHeads(r.getDoaAllowanceHeads());
+        dto.setDaaAllowanceRate(r.getDaaAllowanceRate());
+        dto.setDaaAllowanceHeads(r.getDaaAllowanceHeads());
+
+        dto.setDoaExceeded(r.getDoaExceeded());
+        dto.setDaaExceeded(r.getDaaExceeded());
+
+        if (r.getDeliveredHeads() != null && r.getDeliveredHeads() > 0 && r.getActualDoa() != null) {
+            double rate = ((double) r.getActualDoa() / r.getDeliveredHeads()) * 100.0;
+            dto.setActualDoaRatePercent(Math.round(rate * 1000.0) / 1000.0);
+        } else {
+            dto.setActualDoaRatePercent(0.0);
+        }
+
+        if (r.getAcceptedHeads() != null && r.getAcceptedHeads() > 0 && r.getActualDaa() != null) {
+            double rate = ((double) r.getActualDaa() / r.getAcceptedHeads()) * 100.0;
+            dto.setActualDaaRatePercent(Math.round(rate * 1000.0) / 1000.0);
+        } else {
+            dto.setActualDaaRatePercent(0.0);
+        }
+
+        dto.setRemarks(r.getRemarks());
+
+        if (r.getReceivedBy() != null) {
+            dto.setReceivedById(r.getReceivedBy().getId());
+            dto.setReceivedByName(r.getReceivedBy().getFirstName() + " " + r.getReceivedBy().getLastName());
+        }
+
+        dto.setCreatedAt(r.getCreatedAt());
+        dto.setUpdatedAt(r.getUpdatedAt());
+        return dto;
+    }
+}
