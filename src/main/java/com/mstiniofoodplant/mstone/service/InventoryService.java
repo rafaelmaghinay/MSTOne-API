@@ -145,6 +145,7 @@ public class InventoryService {
     private final StockTransferItemRepository stockTransferItemRepository;
     private final InventoryAdjustmentRepository inventoryAdjustmentRepository;
     private final InventoryAdjustmentItemRepository inventoryAdjustmentItemRepository;
+    private NotificationService notificationService;
 
     public InventoryService(
             ItemCategoryRepository itemCategoryRepository,
@@ -189,6 +190,35 @@ public class InventoryService {
         this.stockTransferItemRepository = stockTransferItemRepository;
         this.inventoryAdjustmentRepository = inventoryAdjustmentRepository;
         this.inventoryAdjustmentItemRepository = inventoryAdjustmentItemRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setNotificationService(NotificationService notificationService) {
+        this.notificationService = notificationService;
+    }
+
+    private void checkAndNotifyLowStock(Item item) {
+        if (notificationService == null || item == null) return;
+        BigDecimal minStock = item.getMinimumStock();
+        if (minStock == null || minStock.compareTo(BigDecimal.ZERO) <= 0) return;
+        try {
+            BigDecimal totalOnHand = inventoryBalanceRepository.getTotalOnHandByItemId(item.getId());
+            if (totalOnHand == null) totalOnHand = BigDecimal.ZERO;
+            if (totalOnHand.compareTo(minStock) <= 0) {
+                boolean outOfStock = totalOnHand.compareTo(BigDecimal.ZERO) <= 0;
+                String title = outOfStock
+                        ? "Out of Stock Alert: " + item.getItemName()
+                        : "Low Stock Alert: " + item.getItemName();
+                String msg = "Item " + item.getItemCode() + " (" + item.getItemName() + ") is at " + totalOnHand
+                        + " (Minimum reorder level: " + minStock + "). Please initiate replenishment.";
+                String priority = outOfStock ? "URGENT" : "HIGH";
+                notificationService.sendRoleNotification("INVENTORY", title, msg, "STOCK_ALERT", priority,
+                        "/inventory/items", item.getId() != null ? item.getId().toString() : null, "INVENTORY_ITEM");
+                notificationService.sendRoleNotification("COO", title, msg, "STOCK_ALERT", priority,
+                        "/inventory/items", item.getId() != null ? item.getId().toString() : null, "INVENTORY_ITEM");
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     // =========================================================================
@@ -1328,11 +1358,29 @@ public class InventoryService {
             movement.setMovementDate(LocalDateTime.now());
             movement.setRemarks("Issued to " + recipientName + (issuance.getPurpose() != null ? " (" + issuance.getPurpose() + ")" : ""));
             inventoryMovementRepository.save(movement);
+
+            checkAndNotifyLowStock(item.getItem());
         }
 
         issuance.setStatus(StockIssuanceStatus.ISSUED);
         issuance.setConfirmedAt(LocalDateTime.now());
         issuance = stockIssuanceRepository.save(issuance);
+
+        if (notificationService != null && issuance.getIssuedTo() != null) {
+            try {
+                notificationService.sendEmployeeNotification(
+                        issuance.getIssuedTo().getId(),
+                        "Inventory Items Issued (" + issuance.getIssuanceNumber() + ")",
+                        issuance.getItems().size() + " inventory item(s) have been issued to you under reference " + issuance.getIssuanceNumber() + ".",
+                        "STOCK_ISSUANCE",
+                        "LOW",
+                        "/inventory/issuance",
+                        issuance.getId() != null ? issuance.getId().toString() : null,
+                        "STOCK_ISSUANCE");
+            } catch (Exception ignored) {
+            }
+        }
+
         return StockIssuanceResponse.fromEntity(issuance);
     }
 
@@ -1913,7 +1961,25 @@ public class InventoryService {
         populateAdjustmentItems(adjustment, request.getItems());
 
         adjustment = inventoryAdjustmentRepository.save(adjustment);
+        notifyInventoryAdjustmentSubmitted(adjustment);
         return InventoryAdjustmentResponse.fromEntity(adjustment);
+    }
+
+    private void notifyInventoryAdjustmentSubmitted(InventoryAdjustment adjustment) {
+        if (notificationService == null || adjustment == null) return;
+        try {
+            String title = "Inventory Adjustment Submitted: " + adjustment.getAdjustmentNumber();
+            String msg = "Inventory adjustment " + adjustment.getAdjustmentNumber()
+                    + " (" + (adjustment.getReason() != null ? adjustment.getReason() : "ADJUSTMENT")
+                    + ") for warehouse '" + (adjustment.getWarehouse() != null ? adjustment.getWarehouse().getWarehouseName() : "")
+                    + "' has been submitted for approval.";
+            String refId = adjustment.getId() != null ? adjustment.getId().toString() : null;
+            notificationService.sendRoleNotification("COO", title, msg, "INVENTORY_ADJUSTMENT_SUBMITTED", "MEDIUM",
+                    "/inventory/adjustments", refId, "INVENTORY_ADJUSTMENT");
+            notificationService.sendRoleNotification("SUPERVISOR", title, msg, "INVENTORY_ADJUSTMENT_SUBMITTED", "MEDIUM",
+                    "/inventory/adjustments", refId, "INVENTORY_ADJUSTMENT");
+        } catch (Exception ignored) {
+        }
     }
 
     @Transactional
@@ -2062,6 +2128,10 @@ public class InventoryService {
                 movement.setRemarks("Adjustment (" + adjustment.getReason() + "): Book=" + currentBookQty + ", Physical=" + physicalQty
                         + (item.getNotes() != null ? " (" + item.getNotes() + ")" : ""));
                 inventoryMovementRepository.save(movement);
+
+                if (discrepancy.compareTo(BigDecimal.ZERO) < 0) {
+                    checkAndNotifyLowStock(item.getItem());
+                }
             }
         }
 

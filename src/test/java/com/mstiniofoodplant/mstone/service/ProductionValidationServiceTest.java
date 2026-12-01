@@ -1,5 +1,6 @@
 package com.mstiniofoodplant.mstone.service;
 
+import com.mstiniofoodplant.mstone.dto.production.OrderHourlyMonitoringResponse;
 import com.mstiniofoodplant.mstone.dto.production.OrderQaSummaryResponse;
 import com.mstiniofoodplant.mstone.dto.production.PendingValidationOrderDto;
 import com.mstiniofoodplant.mstone.dto.production.ProductionOrderResponse;
@@ -178,12 +179,12 @@ class ProductionValidationServiceTest {
         // Receiving
         LiveChickenReceipt receipt = new LiveChickenReceipt();
         receipt.setDeliveredHeads(12100);
-        receipt.setActualDoaHeads(30);
-        receipt.setActualDaaHeads(35);
+        receipt.setActualDoa(30);
+        receipt.setActualDaa(35);
         receipt.setAcceptedHeads(12070);
-        receipt.setAvailableForProcessingHeads(12035);
-        receipt.setNetWeightKg(new BigDecimal("24100.000"));
-        when(receiptRepository.findByProductionOrderIdOrderByCreatedAtAsc(orderId))
+        receipt.setAvailableHeads(12035);
+        receipt.setNetLiveWeightKg(new BigDecimal("24100.000"));
+        when(receiptRepository.findByProductionOrderIdOrderByArrivalTimeAsc(orderId))
                 .thenReturn(Collections.singletonList(receipt));
 
         // Hourly logs
@@ -192,8 +193,10 @@ class ProductionValidationServiceTest {
         log.setTargetHeads(12000);
         when(hourlyLogRepository.findByProductionOrderIdOrderByStartTimeAsc(orderId))
                 .thenReturn(Collections.singletonList(log));
-        when(hourlyLogService.detectMissingIntervals(any(), any(), any(), any()))
-                .thenReturn(Collections.emptyList());
+        OrderHourlyMonitoringResponse monitoring = new OrderHourlyMonitoringResponse();
+        monitoring.setMissingIntervals(Collections.emptyList());
+        when(hourlyLogService.getOrderHourlyMonitoring(orderId, request))
+                .thenReturn(monitoring);
 
         // Downtime
         ProductionDowntimeEvent downtime = new ProductionDowntimeEvent();
@@ -263,7 +266,7 @@ class ProductionValidationServiceTest {
     void getValidationPackage_blockingIssue_missingOutput() {
         HttpServletRequest request = mock(HttpServletRequest.class);
         when(orderRepository.findById(orderId)).thenReturn(Optional.of(pendingOrder));
-        when(receiptRepository.findByProductionOrderIdOrderByCreatedAtAsc(orderId)).thenReturn(Collections.emptyList());
+        when(receiptRepository.findByProductionOrderIdOrderByArrivalTimeAsc(orderId)).thenReturn(Collections.emptyList());
         when(hourlyLogRepository.findByProductionOrderIdOrderByStartTimeAsc(orderId)).thenReturn(Collections.emptyList());
         when(downtimeRepository.findByProductionOrderIdOrderByStartTimeAsc(orderId)).thenReturn(Collections.emptyList());
 

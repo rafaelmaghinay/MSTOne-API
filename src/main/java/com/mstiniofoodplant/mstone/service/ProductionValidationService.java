@@ -212,15 +212,15 @@ public class ProductionValidationService {
         }
 
         // 2. Receiving Dossier
-        List<LiveChickenReceipt> receipts = receiptRepository.findByProductionOrderIdOrderByCreatedAtAsc(orderId);
+        List<LiveChickenReceipt> receipts = receiptRepository.findByProductionOrderIdOrderByArrivalTimeAsc(orderId);
         int totalTrucks = receipts.size();
         int totalDelivered = receipts.stream().mapToInt(r -> r.getDeliveredHeads() != null ? r.getDeliveredHeads() : 0).sum();
-        int totalDoa = receipts.stream().mapToInt(r -> r.getActualDoaHeads() != null ? r.getActualDoaHeads() : 0).sum();
-        int totalDaa = receipts.stream().mapToInt(r -> r.getActualDaaHeads() != null ? r.getActualDaaHeads() : 0).sum();
+        int totalDoa = receipts.stream().mapToInt(r -> r.getActualDoa() != null ? r.getActualDoa() : 0).sum();
+        int totalDaa = receipts.stream().mapToInt(r -> r.getActualDaa() != null ? r.getActualDaa() : 0).sum();
         int totalAccepted = receipts.stream().mapToInt(r -> r.getAcceptedHeads() != null ? r.getAcceptedHeads() : 0).sum();
-        int availableForProcessing = receipts.stream().mapToInt(r -> r.getAvailableForProcessingHeads() != null ? r.getAvailableForProcessingHeads() : 0).sum();
+        int availableForProcessing = receipts.stream().mapToInt(r -> r.getAvailableHeads() != null ? r.getAvailableHeads() : 0).sum();
         BigDecimal totalLiveWeight = receipts.stream()
-                .map(r -> r.getNetWeightKg() != null ? r.getNetWeightKg() : BigDecimal.ZERO)
+                .map(r -> r.getNetLiveWeightKg() != null ? r.getNetLiveWeightKg() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         pkg.setTotalTrucksReceived(totalTrucks);
@@ -243,7 +243,11 @@ public class ProductionValidationService {
 
         List<MissingIntervalDto> missingIntervals = Collections.emptyList();
         try {
-            missingIntervals = hourlyLogService.detectMissingIntervals(orderId, order.getProductionDate(), LocalTime.of(7, 0), LocalTime.of(16, 0));
+            com.mstiniofoodplant.mstone.dto.production.OrderHourlyMonitoringResponse monitoring =
+                    hourlyLogService.getOrderHourlyMonitoring(orderId, httpRequest);
+            if (monitoring != null && monitoring.getMissingIntervals() != null) {
+                missingIntervals = monitoring.getMissingIntervals();
+            }
         } catch (Exception ignored) {
         }
 

@@ -158,6 +158,7 @@ public class CurrentUserResolver {
                 roles.add("LINE_LEADER");
                 roles.add("QA");
                 roles.add("INVENTORY");
+                roles.add("STOCK_CUSTODIAN");
                 roles.add("FINANCE");
             }
         } catch (AccessDeniedException ignored) {
@@ -178,6 +179,7 @@ public class CurrentUserResolver {
         if (raw.equals("LINELEADER")) return "LINE_LEADER";
         if (raw.equals("QA") || raw.equals("QAPERSONNEL") || raw.equals("QUALITYASSURANCE")) return "QA";
         if (raw.equals("INVENTORY") || raw.equals("WAREHOUSE")) return "INVENTORY";
+        if (raw.equals("STOCKCUSTODIAN") || raw.equals("CUSTODIAN") || raw.equals("BIRDSTOCKCUSTODIAN")) return "STOCK_CUSTODIAN";
         if (raw.equals("FINANCE") || raw.equals("ACCOUNTING")) return "FINANCE";
         if (raw.equals("EMPLOYEE")) return "EMPLOYEE";
         if (isMatchingSuperUserRole(roleName)) return "SUPERUSER";
@@ -396,7 +398,10 @@ public class CurrentUserResolver {
             return normalized.equals("qa") ||
                    normalized.equals("qapersonnel") ||
                    normalized.equals("qualityassurance") ||
-                   normalized.equals("inventory");
+                   normalized.equals("inventory") ||
+                   normalized.equals("stockcustodian") ||
+                   normalized.equals("custodian") ||
+                   normalized.equals("birdstockcustodian");
         } catch (AccessDeniedException e) {
             return false;
         }
@@ -444,6 +449,163 @@ public class CurrentUserResolver {
                 throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
             throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    // =========================================================================
+    // BIRD STOCK CUSTODY PERMISSIONS (PHASE 10B)
+    // =========================================================================
+
+    /**
+     * View Bird Stock Custody balances, movements, receipts, releases, counts, and reports.
+     * Allowed: Stock Custodian, Production Supervisor, Supervisor, QA, Line Leader, Inventory, COO, CEO, System Admin.
+     */
+    public boolean hasCustodyViewAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("STOCK_CUSTODIAN") ||
+               roles.contains("PRODUCTION_SUPERVISOR") ||
+               roles.contains("SUPERVISOR") ||
+               roles.contains("QA") ||
+               roles.contains("LINE_LEADER") ||
+               roles.contains("INVENTORY") ||
+               roles.contains("COO") ||
+               roles.contains("CEO");
+    }
+
+    public void requireCustodyViewAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasCustodyViewAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Operational custody actions: receive stock, confirm production handover physical receipt,
+     * release/dispatch stock, transfer between locations, record physical counts, submit adjustment requests.
+     * Allowed: Stock Custodian, System Admin (COO/CEO, Production Supervisor, QA have view-only access to physical custody operations).
+     */
+    public boolean hasCustodyOperateAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("STOCK_CUSTODIAN");
+    }
+
+    public void requireCustodyOperateAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasCustodyOperateAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to Stock Custodian. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Initiate a production-to-custody handover from a validated production order.
+     * Allowed: Production Supervisor, Supervisor, Stock Custodian, System Admin.
+     */
+    public boolean hasCustodyHandoverInitiateAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("PRODUCTION_SUPERVISOR") ||
+               roles.contains("SUPERVISOR") ||
+               roles.contains("STOCK_CUSTODIAN");
+    }
+
+    public void requireCustodyHandoverInitiateAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasCustodyHandoverInitiateAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to Production Supervisor or Stock Custodian. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Approve or reject bird stock custody adjustments (losses, mortality, condemnations, count discrepancies).
+     * Allowed: Production Supervisor, Supervisor, COO, CEO, System Admin.
+     * Stock Custodian is explicitly excluded so custodians cannot approve their own discrepancies.
+     */
+    public boolean hasCustodyAdjustmentApproveAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("PRODUCTION_SUPERVISOR") ||
+               roles.contains("SUPERVISOR") ||
+               roles.contains("COO") ||
+               roles.contains("CEO");
+    }
+
+    public void requireCustodyAdjustmentApproveAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasCustodyAdjustmentApproveAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " requires an authorized approver (Production Supervisor, COO, or CEO). Stock Custodians cannot approve their own adjustments.");
+        }
+    }
+
+    /**
+     * Record FCA disposition allocations (Direct Dispatch vs Marination) from Production into Custody Holding Room.
+     * Allowed: QA, Production Supervisor, Supervisor, Stock Custodian, System Admin.
+     */
+    public boolean hasFcaAllocateAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("QA") ||
+               roles.contains("PRODUCTION_SUPERVISOR") ||
+               roles.contains("SUPERVISOR") ||
+               roles.contains("STOCK_CUSTODIAN");
+    }
+
+    public void requireFcaAllocateAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasFcaAllocateAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to QA, Production Supervisor, or Stock Custodian. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Authorize early release of a marination batch before its required 6h/8h curing duration elapses.
+     * Allowed: Production Supervisor, Supervisor, QA, COO, CEO, System Admin.
+     */
+    public boolean hasMarinationEarlyReleaseApproveAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("PRODUCTION_SUPERVISOR") ||
+               roles.contains("SUPERVISOR") ||
+               roles.contains("QA") ||
+               roles.contains("COO") ||
+               roles.contains("CEO");
+    }
+
+    public void requireMarinationEarlyReleaseApproveAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasMarinationEarlyReleaseApproveAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " requires early-release authorization from Production Supervisor, QA, COO, or CEO. Your role (" + role + ") cannot authorize early release.");
         }
     }
 }

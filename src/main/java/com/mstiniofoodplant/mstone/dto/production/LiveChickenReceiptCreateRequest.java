@@ -93,6 +93,8 @@ public class LiveChickenReceiptCreateRequest {
     private BigDecimal doaAllowanceRate;
     private BigDecimal daaAllowanceRate;
 
+    private UUID birdStockReleaseId;
+
     private String remarks;
 
     public LiveChickenReceiptCreateRequest() {
@@ -280,6 +282,14 @@ public class LiveChickenReceiptCreateRequest {
 
     public void setDaaAllowanceRate(BigDecimal daaAllowanceRate) {
         this.daaAllowanceRate = daaAllowanceRate;
+    }
+
+    public UUID getBirdStockReleaseId() {
+        return birdStockReleaseId;
+    }
+
+    public void setBirdStockReleaseId(UUID birdStockReleaseId) {
+        this.birdStockReleaseId = birdStockReleaseId;
     }
 
     public String getRemarks() {

@@ -105,6 +105,13 @@ public class LiveChickenReceivingService {
             receipt.setDaaAllowanceRate(request.getDaaAllowanceRate());
         }
 
+        if (request.getBirdStockReleaseId() != null
+                && receiptRepository.existsByBirdStockReleaseId(request.getBirdStockReleaseId())) {
+            throw new IllegalStateException("This Bird Stock Custody release has already been received into Production (double-receiving prevented): "
+                    + request.getBirdStockReleaseId());
+        }
+
+        receipt.setBirdStockReleaseId(request.getBirdStockReleaseId());
         receipt.setRemarks(request.getRemarks());
         receipt.setReceivedBy(currentEmployee);
 
@@ -423,6 +430,7 @@ public class LiveChickenReceivingService {
             dto.setActualDaaRatePercent(0.0);
         }
 
+        dto.setBirdStockReleaseId(r.getBirdStockReleaseId());
         dto.setRemarks(r.getRemarks());
 
         if (r.getReceivedBy() != null) {

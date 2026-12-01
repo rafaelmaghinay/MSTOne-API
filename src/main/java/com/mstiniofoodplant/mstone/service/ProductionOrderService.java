@@ -40,6 +40,7 @@ public class ProductionOrderService {
     private final ProductionAuditLogRepository auditLogRepository;
     private final EmployeesRepository employeesRepository;
     private final CurrentUserResolver currentUserResolver;
+    private NotificationService notificationService;
 
     public ProductionOrderService(
             ProductionOrderRepository orderRepository,
@@ -54,6 +55,11 @@ public class ProductionOrderService {
         this.auditLogRepository = auditLogRepository;
         this.employeesRepository = employeesRepository;
         this.currentUserResolver = currentUserResolver;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setNotificationService(NotificationService notificationService) {
+        this.notificationService = notificationService;
     }
 
     /**
@@ -266,6 +272,16 @@ public class ProductionOrderService {
         recordAuditLog(updated, "production_orders", updated.getId(), "SUBMIT", currentEmployee,
                 "Submitted production order " + updated.getOrderNumber() + " for supervisor review.");
 
+        notifyRoleSafely(
+                "PRODUCTION_SUPERVISOR",
+                "Production Order Pending Validation",
+                "Production Order " + updated.getOrderNumber() + " (" + updated.getProductionDate() + ") has been submitted for supervisor validation.",
+                "PRODUCTION_ORDER_SUBMITTED",
+                "HIGH",
+                "/production/validation",
+                updated.getId() != null ? updated.getId().toString() : null,
+                "PRODUCTION_ORDER");
+
         return toResponse(updated);
     }
 
@@ -296,6 +312,19 @@ public class ProductionOrderService {
 
         recordAuditLog(updated, "production_orders", updated.getId(), "RETURN", currentEmployee,
                 "Returned production order " + updated.getOrderNumber() + ". Comments: " + comments);
+
+        if (updated.getLineLeader() != null) {
+            notifyEmployeeSafely(
+                    updated.getLineLeader().getId(),
+                    "Production Order Returned for Correction",
+                    "Production Order " + updated.getOrderNumber() + " was returned by supervisor." +
+                            (comments != null && !comments.isBlank() ? " Comments: " + comments : ""),
+                    "PRODUCTION_ORDER_RETURNED",
+                    "HIGH",
+                    "/production/orders",
+                    updated.getId() != null ? updated.getId().toString() : null,
+                    "PRODUCTION_ORDER");
+        }
 
         return toResponse(updated);
     }
@@ -339,6 +368,29 @@ public class ProductionOrderService {
 
         recordAuditLog(updated, "production_orders", updated.getId(), "VALIDATE", currentEmployee,
                 "Validated production order " + updated.getOrderNumber());
+
+        // Notify Stock Custodian that dressed chicken output is now validated and eligible for custody handover
+        notifyRoleSafely(
+                "STOCK_CUSTODIAN",
+                "Validated Production Order Ready for Custody Handover",
+                "Production Order " + updated.getOrderNumber() + " (" + updated.getProductionDate() + ") has been validated and is eligible for dressed chicken custody handover.",
+                "PRODUCTION_ORDER_VALIDATED",
+                "HIGH",
+                "/bird-custody/receiving",
+                updated.getId() != null ? updated.getId().toString() : null,
+                "PRODUCTION_ORDER");
+
+        if (updated.getLineLeader() != null) {
+            notifyEmployeeSafely(
+                    updated.getLineLeader().getId(),
+                    "Production Order Validated",
+                    "Production Order " + updated.getOrderNumber() + " has been approved and validated.",
+                    "PRODUCTION_ORDER_VALIDATED",
+                    "MEDIUM",
+                    "/production/orders",
+                    updated.getId() != null ? updated.getId().toString() : null,
+                    "PRODUCTION_ORDER");
+        }
 
         return toResponse(updated);
     }
@@ -412,7 +464,29 @@ public class ProductionOrderService {
         recordAuditLog(updated, "production_orders", updated.getId(), "REOPEN", currentEmployee,
                 "Authorized reopening of production order " + updated.getOrderNumber() + " from " + oldStatus + ". Justification: " + reason.trim());
 
+        String reopenMsg = "Locked Production Order " + updated.getOrderNumber() + " was reopened from " + oldStatus + ". Justification: " + reason.trim();
+        notifyRoleSafely("COO", "Locked Production Order Reopened", reopenMsg, "PRODUCTION_ORDER_REOPENED", "URGENT", "/production/validation",
+                updated.getId() != null ? updated.getId().toString() : null, "PRODUCTION_ORDER");
+        notifyRoleSafely("CEO", "Locked Production Order Reopened", reopenMsg, "PRODUCTION_ORDER_REOPENED", "URGENT", "/production/validation",
+                updated.getId() != null ? updated.getId().toString() : null, "PRODUCTION_ORDER");
+
         return toResponse(updated);
+    }
+
+    private void notifyRoleSafely(String role, String title, String message, String type, String priority, String url, String refId, String refType) {
+        if (notificationService == null) return;
+        try {
+            notificationService.sendRoleNotification(role, title, message, type, priority, url, refId, refType);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void notifyEmployeeSafely(UUID employeeId, String title, String message, String type, String priority, String url, String refId, String refType) {
+        if (notificationService == null || employeeId == null) return;
+        try {
+            notificationService.sendEmployeeNotification(employeeId, title, message, type, priority, url, refId, refType);
+        } catch (Exception ignored) {
+        }
     }
 
     /**

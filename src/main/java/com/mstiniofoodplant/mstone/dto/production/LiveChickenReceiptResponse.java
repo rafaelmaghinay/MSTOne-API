@@ -56,6 +56,8 @@ public class LiveChickenReceiptResponse {
     private Double actualDoaRatePercent;
     private Double actualDaaRatePercent;
 
+    private UUID birdStockReleaseId;
+
     private String remarks;
     private UUID receivedById;
     private String receivedByName;
@@ -376,6 +378,14 @@ public class LiveChickenReceiptResponse {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public UUID getBirdStockReleaseId() {
+        return birdStockReleaseId;
+    }
+
+    public void setBirdStockReleaseId(UUID birdStockReleaseId) {
+        this.birdStockReleaseId = birdStockReleaseId;
     }
 
     public LocalDateTime getUpdatedAt() {

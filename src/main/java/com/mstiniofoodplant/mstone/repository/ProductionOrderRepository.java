@@ -30,6 +30,8 @@ public interface ProductionOrderRepository extends JpaRepository<ProductionOrder
 
     List<ProductionOrder> findByStatus(ProductionOrderStatus status);
 
+    List<ProductionOrder> findByStatusIn(List<ProductionOrderStatus> statuses);
+
     List<ProductionOrder> findByLineLeaderId(UUID lineLeaderId);
 
     List<ProductionOrder> findBySupervisorId(UUID supervisorId);

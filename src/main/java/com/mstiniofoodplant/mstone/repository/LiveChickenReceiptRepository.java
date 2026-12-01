@@ -58,4 +58,6 @@ public interface LiveChickenReceiptRepository extends JpaRepository<LiveChickenR
     List<String> findTopReceivingNumbersByPrefix(@Param("prefix") String prefix);
 
     long countByProductionOrderId(UUID productionOrderId);
+
+    boolean existsByBirdStockReleaseId(UUID birdStockReleaseId);
 }

@@ -121,6 +121,9 @@ public class LiveChickenReceipt {
     @Column(name = "daa_exceeded", nullable = false)
     private Boolean daaExceeded = false;
 
+    @Column(name = "bird_stock_release_id")
+    private UUID birdStockReleaseId;
+
     @Column(name = "remarks", columnDefinition = "TEXT")
     private String remarks;
 
@@ -478,6 +481,14 @@ public class LiveChickenReceipt {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public UUID getBirdStockReleaseId() {
+        return birdStockReleaseId;
+    }
+
+    public void setBirdStockReleaseId(UUID birdStockReleaseId) {
+        this.birdStockReleaseId = birdStockReleaseId;
     }
 
     public LocalDateTime getUpdatedAt() {
