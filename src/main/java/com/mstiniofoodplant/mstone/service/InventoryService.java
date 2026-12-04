@@ -1114,18 +1114,60 @@ public class InventoryService {
     }
 
     /**
-     * Deletes a DRAFT receiving transaction.
+     * Deletes a stock receipt and all line items/assets inside it.
+     * If the receipt was already confirmed (RECEIVED), reverses the accepted quantities
+     * from inventory balances, deletes its RECEIPT movement entries, and deletes any
+     * individual ItemAssets created when the receipt was confirmed.
      */
     @Transactional
     public void deleteStockReceipt(UUID id) {
         StockReceipt receipt = stockReceiptRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Stock receipt not found with id: " + id));
 
+        List<ItemAsset> createdAssetsToDelete = new ArrayList<>();
+
         if (receipt.getStatus() == StockReceiptStatus.RECEIVED) {
-            throw new IllegalArgumentException("Cannot delete a confirmed RECEIVED stock receipt.");
+            for (StockReceiptItem receiptItem : receipt.getItems()) {
+                BigDecimal accepted = receiptItem.getAcceptedQuantity() != null
+                        ? receiptItem.getAcceptedQuantity()
+                        : BigDecimal.ZERO;
+
+                if (accepted.compareTo(BigDecimal.ZERO) > 0
+                        && receiptItem.getItem() != null
+                        && receiptItem.getLocation() != null) {
+                    inventoryBalanceRepository
+                            .findByItemIdAndLocationId(receiptItem.getItem().getId(), receiptItem.getLocation().getId())
+                            .ifPresent(balance -> {
+                                BigDecimal updatedOnHand = balance.getQuantityOnHand().subtract(accepted);
+                                if (updatedOnHand.compareTo(BigDecimal.ZERO) < 0) {
+                                    updatedOnHand = BigDecimal.ZERO;
+                                }
+                                balance.setQuantityOnHand(updatedOnHand);
+                                inventoryBalanceRepository.save(balance);
+                            });
+                }
+
+                if (receiptItem.getAssets() != null) {
+                    for (StockReceiptAsset receiptAsset : receiptItem.getAssets()) {
+                        if (receiptAsset.getCreatedAsset() != null) {
+                            createdAssetsToDelete.add(receiptAsset.getCreatedAsset());
+                            receiptAsset.setCreatedAsset(null);
+                        }
+                    }
+                }
+            }
+
+            inventoryMovementRepository.deleteByReferenceIdAndMovementType(
+                    receipt.getId(), InventoryMovementType.RECEIPT);
         }
 
+        // Cascades to delete all stock_receipt_items and stock_receipt_assets inside this receipt
         stockReceiptRepository.delete(receipt);
+        stockReceiptRepository.flush();
+
+        if (!createdAssetsToDelete.isEmpty()) {
+            itemAssetRepository.deleteAll(createdAssetsToDelete);
+        }
     }
 
     private void validateQuantities(BigDecimal delivered, BigDecimal accepted, BigDecimal rejected) {

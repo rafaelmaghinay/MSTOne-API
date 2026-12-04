@@ -31,6 +31,10 @@ public class QaInspectionResponse {
     private BigDecimal condemnedPartsWeightKg;
     private BigDecimal fullyCondemnedWeightKg;
 
+    private BigDecimal conveyorSpeed;
+    private BigDecimal scalderTemperature;
+    private BigDecimal stunnerVoltage;
+
     private List<QaDefectReasonResponse> defectReasons = new ArrayList<>();
     private List<FccRecoveryDetailDto> recoveryDetails = new ArrayList<>();
 
@@ -158,6 +162,30 @@ public class QaInspectionResponse {
 
     public void setFullyCondemnedWeightKg(BigDecimal fullyCondemnedWeightKg) {
         this.fullyCondemnedWeightKg = fullyCondemnedWeightKg;
+    }
+
+    public BigDecimal getConveyorSpeed() {
+        return conveyorSpeed;
+    }
+
+    public void setConveyorSpeed(BigDecimal conveyorSpeed) {
+        this.conveyorSpeed = conveyorSpeed;
+    }
+
+    public BigDecimal getScalderTemperature() {
+        return scalderTemperature;
+    }
+
+    public void setScalderTemperature(BigDecimal scalderTemperature) {
+        this.scalderTemperature = scalderTemperature;
+    }
+
+    public BigDecimal getStunnerVoltage() {
+        return stunnerVoltage;
+    }
+
+    public void setStunnerVoltage(BigDecimal stunnerVoltage) {
+        this.stunnerVoltage = stunnerVoltage;
     }
 
     public List<QaDefectReasonResponse> getDefectReasons() {

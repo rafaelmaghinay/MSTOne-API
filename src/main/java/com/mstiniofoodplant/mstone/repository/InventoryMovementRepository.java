@@ -18,6 +18,8 @@ import java.util.UUID;
 public interface InventoryMovementRepository extends JpaRepository<InventoryMovement, UUID>, JpaSpecificationExecutor<InventoryMovement> {
     List<InventoryMovement> findAllByItemIdOrderByMovementDateDesc(UUID itemId);
 
+    void deleteByReferenceIdAndMovementType(UUID referenceId, InventoryMovementType movementType);
+
     default List<InventoryMovement> searchMovements(
             UUID itemId,
             InventoryMovementType movementType,

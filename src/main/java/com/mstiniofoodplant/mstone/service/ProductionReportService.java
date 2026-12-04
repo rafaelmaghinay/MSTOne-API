@@ -637,6 +637,9 @@ public class ProductionReportService {
                 row.setProductionDate(order.getProductionDate());
                 row.setDisposition(insp.getDisposition());
                 row.setAffectedHeads(heads);
+                row.setConveyorSpeed(insp.getConveyorSpeed());
+                row.setScalderTemperature(insp.getScalderTemperature());
+                row.setStunnerVoltage(insp.getStunnerVoltage());
                 row.setDefectReasonCodes(codes);
                 row.setDefectReasonNames(names);
                 row.setInspectedByName(formatEmployeeName(insp.getInspectedBy()));

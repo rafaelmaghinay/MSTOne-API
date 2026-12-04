@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import com.mstiniofoodplant.mstone.dto.production.QaDefectFrequencyDto;
 import com.mstiniofoodplant.mstone.enums.QaProductDisposition;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -39,6 +40,9 @@ public class QaDefectReportResponse {
         private LocalDate productionDate;
         private QaProductDisposition disposition;
         private int affectedHeads;
+        private BigDecimal conveyorSpeed;
+        private BigDecimal scalderTemperature;
+        private BigDecimal stunnerVoltage;
         private List<String> defectReasonCodes = new ArrayList<>();
         private List<String> defectReasonNames = new ArrayList<>();
         private String inspectedByName;
@@ -63,6 +67,12 @@ public class QaDefectReportResponse {
         public void setDisposition(QaProductDisposition disposition) { this.disposition = disposition; }
         public int getAffectedHeads() { return affectedHeads; }
         public void setAffectedHeads(int affectedHeads) { this.affectedHeads = affectedHeads; }
+        public BigDecimal getConveyorSpeed() { return conveyorSpeed; }
+        public void setConveyorSpeed(BigDecimal conveyorSpeed) { this.conveyorSpeed = conveyorSpeed; }
+        public BigDecimal getScalderTemperature() { return scalderTemperature; }
+        public void setScalderTemperature(BigDecimal scalderTemperature) { this.scalderTemperature = scalderTemperature; }
+        public BigDecimal getStunnerVoltage() { return stunnerVoltage; }
+        public void setStunnerVoltage(BigDecimal stunnerVoltage) { this.stunnerVoltage = stunnerVoltage; }
         public List<String> getDefectReasonCodes() { return defectReasonCodes; }
         public void setDefectReasonCodes(List<String> defectReasonCodes) { this.defectReasonCodes = defectReasonCodes; }
         public List<String> getDefectReasonNames() { return defectReasonNames; }

@@ -36,7 +36,7 @@ public class EmployeesController {
     @GetMapping
     public ResponseEntity<ApiResponse> getAllEmployees(HttpServletRequest request) {
         try {
-            currentUserResolver.requirePrivilegedAccess(request, "Listing all employees");
+            currentUserResolver.requireLeaveProxyAccess(request, "Listing employees");
             return ResponseEntity.ok(new ApiResponse(
                     true, "Employees retrieved successfully",
                     employeesService.getAllEmployees()));
@@ -69,7 +69,7 @@ public class EmployeesController {
             HttpServletRequest request,
             @PathVariable UUID id) {
         try {
-            currentUserResolver.requirePrivilegedAccess(request, "Viewing employee profiles");
+            currentUserResolver.requireLeaveProxyAccess(request, "Viewing employee profiles");
             return ResponseEntity.ok(new ApiResponse(
                     true, "Employee retrieved successfully",
                     employeesService.getEmployee(id)));

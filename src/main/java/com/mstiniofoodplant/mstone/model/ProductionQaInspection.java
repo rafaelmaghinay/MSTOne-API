@@ -73,6 +73,15 @@ public class ProductionQaInspection {
     @Column(name = "fully_condemned_weight_kg", precision = 12, scale = 3)
     private BigDecimal fullyCondemnedWeightKg;
 
+    @Column(name = "conveyor_speed", precision = 10, scale = 2)
+    private BigDecimal conveyorSpeed;
+
+    @Column(name = "scalder_temperature", precision = 6, scale = 2)
+    private BigDecimal scalderTemperature;
+
+    @Column(name = "stunner_voltage", precision = 8, scale = 2)
+    private BigDecimal stunnerVoltage;
+
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
             name = "production_qa_inspection_reasons",
@@ -246,6 +255,30 @@ public class ProductionQaInspection {
 
     public void setFullyCondemnedWeightKg(BigDecimal fullyCondemnedWeightKg) {
         this.fullyCondemnedWeightKg = fullyCondemnedWeightKg;
+    }
+
+    public BigDecimal getConveyorSpeed() {
+        return conveyorSpeed;
+    }
+
+    public void setConveyorSpeed(BigDecimal conveyorSpeed) {
+        this.conveyorSpeed = conveyorSpeed;
+    }
+
+    public BigDecimal getScalderTemperature() {
+        return scalderTemperature;
+    }
+
+    public void setScalderTemperature(BigDecimal scalderTemperature) {
+        this.scalderTemperature = scalderTemperature;
+    }
+
+    public BigDecimal getStunnerVoltage() {
+        return stunnerVoltage;
+    }
+
+    public void setStunnerVoltage(BigDecimal stunnerVoltage) {
+        this.stunnerVoltage = stunnerVoltage;
     }
 
     public Set<QaDefectReason> getDefectReasons() {

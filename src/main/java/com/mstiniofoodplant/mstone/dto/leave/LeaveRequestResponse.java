@@ -32,6 +32,9 @@ public class LeaveRequestResponse {
     private LocalDateTime submittedAt;
     private LocalDateTime cancelledAt;
     private String cancellationReason;
+    private UUID filedById;
+    private String filedByName;
+    private boolean filedOnBehalf;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

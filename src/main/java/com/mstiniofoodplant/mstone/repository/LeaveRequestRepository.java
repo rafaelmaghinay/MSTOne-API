@@ -21,6 +21,14 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, UUID
     @Query("SELECT r FROM LeaveRequest r WHERE r.employee.id = :employeeId ORDER BY r.createdAt DESC")
     List<LeaveRequest> findByEmployeeIdOrderByCreatedAtDesc(@Param("employeeId") UUID employeeId);
 
+    List<LeaveRequest> findAllByOrderByCreatedAtDesc();
+
+    @Query("SELECT r FROM LeaveRequest r WHERE r.filedBy.id = :filedById ORDER BY r.createdAt DESC")
+    List<LeaveRequest> findByFiledByIdOrderByCreatedAtDesc(@Param("filedById") UUID filedById);
+
+    @Query("SELECT r FROM LeaveRequest r WHERE r.employee.id = :employeeId OR r.filedBy.id = :employeeId ORDER BY r.createdAt DESC")
+    List<LeaveRequest> findByEmployeeIdOrFiledByIdOrderByCreatedAtDesc(@Param("employeeId") UUID employeeId);
+
     List<LeaveRequest> findByStatus(String status);
 
     @Query("SELECT r FROM LeaveRequest r WHERE r.leaveType.id = :leaveTypeId")

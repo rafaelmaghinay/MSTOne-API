@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -30,19 +31,31 @@ public class LeaveBalanceController {
     }
 
     /**
-     * GET /api/leave/balances/me - View my leave balances
-     * Allowed for both Employee and System Admin.
+     * GET /api/leave/balances/me - View my leave balances (or another employee's balances if authorized)
+     * Allowed for all authenticated users for themselves; Production Supervisor, Supervisor, HR, COO, CEO,
+     * and System Admin may optionally pass employeeId to check an employee's credits before applying on their behalf.
      */
     @GetMapping("/balances/me")
     public ResponseEntity<ApiResponse> getMyBalances(
             HttpServletRequest request,
-            @RequestParam(required = false) Integer year) {
+            @RequestParam(required = false) Integer year,
+            @RequestParam(required = false) UUID employeeId) {
         try {
-            Employees employee = currentUserResolver.resolveCurrentEmployee(request);
+            Employees currentEmployee = currentUserResolver.resolveCurrentEmployee(request);
+            if (employeeId != null && !employeeId.equals(currentEmployee.getId())) {
+                currentUserResolver.requireLeaveProxyAccess(request, "Viewing another employee's leave balances");
+                return ResponseEntity.ok(new ApiResponse(
+                        true,
+                        "Employee leave balances retrieved successfully",
+                        leaveService.getBalancesByEmployeeId(employeeId, year)));
+            }
             return ResponseEntity.ok(new ApiResponse(
                     true,
                     "Leave balances retrieved successfully",
-                    leaveService.getMyBalances(employee, year)));
+                    leaveService.getMyBalances(currentEmployee, year)));
+        } catch (AccessDeniedException exception) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(new ApiResponse(false, exception.getMessage()));
         } catch (InsufficientLeaveBalanceException | InvalidLeaveRequestException | IllegalArgumentException exception) {
             return ResponseEntity.badRequest()
                     .body(new ApiResponse(false, exception.getMessage()));
@@ -50,8 +63,38 @@ public class LeaveBalanceController {
     }
 
     /**
-     * GET /api/leave/admin/balances - HR balance management
-     * Restricted: System Admin has full access; Employee is forbidden.
+     * GET /api/leave/balances/employee/{employeeId} - View a specific employee's leave balances
+     * Allowed for the employee themselves, or Production Supervisor, Supervisor, HR, COO, CEO, and System Admin.
+     */
+    @GetMapping("/balances/employee/{employeeId}")
+    public ResponseEntity<ApiResponse> getEmployeeBalances(
+            HttpServletRequest request,
+            @PathVariable UUID employeeId,
+            @RequestParam(required = false) Integer year) {
+        try {
+            if (!currentUserResolver.hasLeaveProxyAccess(request)) {
+                Employees currentEmployee = currentUserResolver.resolveCurrentEmployee(request);
+                if (!employeeId.equals(currentEmployee.getId())) {
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                            .body(new ApiResponse(false, "Access denied: You can only view your own leave balances."));
+                }
+            }
+            return ResponseEntity.ok(new ApiResponse(
+                    true,
+                    "Employee leave balances retrieved successfully",
+                    leaveService.getBalancesByEmployeeId(employeeId, year)));
+        } catch (AccessDeniedException exception) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(new ApiResponse(false, exception.getMessage()));
+        } catch (InsufficientLeaveBalanceException | InvalidLeaveRequestException | IllegalArgumentException exception) {
+            return ResponseEntity.badRequest()
+                    .body(new ApiResponse(false, exception.getMessage()));
+        }
+    }
+
+    /**
+     * GET /api/leave/admin/balances - Leave balance overview
+     * Allowed for Production Supervisor, Supervisor, HR, COO, CEO, and System Admin; regular Employee is forbidden.
      */
     @GetMapping("/admin/balances")
     public ResponseEntity<ApiResponse> getAdminBalances(
@@ -60,7 +103,7 @@ public class LeaveBalanceController {
             @RequestParam(required = false) UUID employeeId,
             @RequestParam(required = false) UUID leaveTypeId) {
         try {
-            currentUserResolver.requirePrivilegedAccess(request, "HR balance overview");
+            currentUserResolver.requireLeaveProxyAccess(request, "Viewing employee leave balances");
             return ResponseEntity.ok(new ApiResponse(
                     true,
                     "Leave balances retrieved successfully",

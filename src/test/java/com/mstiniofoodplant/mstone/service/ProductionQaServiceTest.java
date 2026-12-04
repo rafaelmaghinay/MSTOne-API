@@ -150,6 +150,9 @@ class ProductionQaServiceTest {
         createRequest.setProductionOrderId(orderId);
         createRequest.setDisposition(QaProductDisposition.FCB);
         createRequest.setAffectedHeads(100);
+        createRequest.setConveyorSpeed(new BigDecimal("32.50"));
+        createRequest.setScalderTemperature(new BigDecimal("58.40"));
+        createRequest.setStunnerVoltage(new BigDecimal("45.25"));
         createRequest.setDefectReasonIds(Arrays.asList(defect1Id, defect2Id));
         createRequest.setRemarks("First shift defect check");
 
@@ -159,6 +162,9 @@ class ProductionQaServiceTest {
         assertEquals("QAI-2026-0001", response.getInspectionNumber());
         assertEquals(QaProductDisposition.FCB, response.getDisposition());
         assertEquals(100, response.getAffectedHeads());
+        assertEquals(new BigDecimal("32.50"), response.getConveyorSpeed());
+        assertEquals(new BigDecimal("58.40"), response.getScalderTemperature());
+        assertEquals(new BigDecimal("45.25"), response.getStunnerVoltage());
         // 12,000 * 0.04 = 480 heads
         assertEquals(480, response.getFcbAllowanceHeads());
         assertEquals(new BigDecimal("0.040000"), response.getFcbAllowanceRate());
@@ -362,12 +368,18 @@ class ProductionQaServiceTest {
 
         QaInspectionUpdateRequest updateRequest = new QaInspectionUpdateRequest();
         updateRequest.setAffectedHeads(75);
+        updateRequest.setConveyorSpeed(new BigDecimal("30.75"));
+        updateRequest.setScalderTemperature(new BigDecimal("57.80"));
+        updateRequest.setStunnerVoltage(new BigDecimal("42.00"));
         updateRequest.setRemarks("Updated defect count after recount");
 
         QaInspectionResponse response = qaService.updateInspection(inspectionId, updateRequest, request);
 
         assertNotNull(response);
         assertEquals(75, response.getAffectedHeads());
+        assertEquals(new BigDecimal("30.75"), response.getConveyorSpeed());
+        assertEquals(new BigDecimal("57.80"), response.getScalderTemperature());
+        assertEquals(new BigDecimal("42.00"), response.getStunnerVoltage());
         assertEquals("Updated defect count after recount", response.getRemarks());
         verify(auditLogRepository, times(1)).save(any(ProductionAuditLog.class));
     }

@@ -24,6 +24,7 @@ import com.mstiniofoodplant.mstone.repository.LeaveHistoryRepository;
 import com.mstiniofoodplant.mstone.repository.LeaveRequestRepository;
 import com.mstiniofoodplant.mstone.repository.LeaveTransactionRepository;
 import com.mstiniofoodplant.mstone.repository.LeaveTypeRepository;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -87,6 +88,27 @@ public class LeaveService {
     }
 
     /**
+     * Resolve an employee by ID for proxy leave applications or balance checks.
+     */
+    @Transactional(readOnly = true)
+    public Employees resolveEmployeeById(UUID employeeId) {
+        if (employeeId == null) {
+            throw new InvalidLeaveRequestException("Employee ID is required");
+        }
+        return employeesRepository.findById(employeeId)
+                .orElseThrow(() -> new InvalidLeaveRequestException("Employee not found with id: " + employeeId));
+    }
+
+    /**
+     * View leave balances for a specific employee ID (used by supervisors applying on behalf of an employee).
+     */
+    @Transactional
+    public List<LeaveBalanceResponse> getBalancesByEmployeeId(UUID employeeId, Integer year) {
+        Employees targetEmployee = resolveEmployeeById(employeeId);
+        return getMyBalances(targetEmployee, year);
+    }
+
+    /**
      * 3. View my applications
      */
     @Transactional(readOnly = true)
@@ -97,10 +119,77 @@ public class LeaveService {
     }
 
     /**
-     * 4. Create application (Draft)
+     * View leave applications for a specific employee ID.
+     */
+    @Transactional(readOnly = true)
+    public List<LeaveRequestResponse> getRequestsByEmployeeId(UUID employeeId) {
+        resolveEmployeeById(employeeId);
+        return leaveRequestRepository.findByEmployeeIdOrderByCreatedAtDesc(employeeId).stream()
+                .map(this::toLeaveRequestResponse)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * View leave applications filed by the given actor on behalf of other employees.
+     */
+    @Transactional(readOnly = true)
+    public List<LeaveRequestResponse> getRequestsFiledOnBehalfBy(Employees actor) {
+        return leaveRequestRepository.findByFiledByIdOrderByCreatedAtDesc(actor.getId()).stream()
+                .filter(r -> r.getEmployee() != null && !actor.getId().equals(r.getEmployee().getId()))
+                .map(this::toLeaveRequestResponse)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * View caller's own applications plus applications they filed on behalf of other employees.
+     */
+    @Transactional(readOnly = true)
+    public List<LeaveRequestResponse> getMyAndFiledRequests(Employees actor) {
+        return leaveRequestRepository.findByEmployeeIdOrFiledByIdOrderByCreatedAtDesc(actor.getId()).stream()
+                .map(this::toLeaveRequestResponse)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * View all leave applications with optional filters (for Supervisors, Production Supervisors, HR, Management).
+     */
+    @Transactional(readOnly = true)
+    public List<LeaveRequestResponse> getAllRequests(UUID employeeId, String status) {
+        List<LeaveRequest> requests = employeeId != null
+                ? leaveRequestRepository.findByEmployeeIdOrderByCreatedAtDesc(employeeId)
+                : leaveRequestRepository.findAllByOrderByCreatedAtDesc();
+
+        if (status != null && !status.trim().isEmpty()) {
+            String normalizedStatus = status.trim().toUpperCase();
+            requests = requests.stream()
+                    .filter(r -> r.getStatus() != null && normalizedStatus.equals(r.getStatus().toUpperCase()))
+                    .collect(Collectors.toList());
+        }
+
+        return requests.stream()
+                .map(this::toLeaveRequestResponse)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * 4. Create application (Draft) - self application
      */
     @Transactional
     public LeaveRequestResponse createApplication(Employees employee, LeaveCreateRequest request) {
+        return createApplication(employee, employee, request);
+    }
+
+    /**
+     * 4b. Create application (Draft) - supports filing on behalf of another employee.
+     * Target employee's leave balance is validated; actor is recorded as filedBy and in LeaveHistory.
+     */
+    @Transactional
+    public LeaveRequestResponse createApplication(Employees targetEmployee, Employees actor, LeaveCreateRequest request) {
+        if (targetEmployee == null) {
+            throw new InvalidLeaveRequestException("Target employee is required");
+        }
+        Employees actingEmployee = actor != null ? actor : targetEmployee;
+
         if (request.getStartDate() == null || request.getEndDate() == null) {
             throw new InvalidLeaveRequestException("Start date and end date are required");
         }
@@ -119,12 +208,12 @@ public class LeaveService {
             days = BigDecimal.valueOf(count);
         }
 
-        // Validate balance for paid leave: fail immediately if balance is used up or insufficient
+        // Validate balance for paid leave against targetEmployee: fail immediately if balance is used up or insufficient
         if (Boolean.TRUE.equals(leaveType.getIsPaid())) {
             int year = request.getStartDate().getYear();
-            initializeEmployeeBalances(employee, year);
+            initializeEmployeeBalances(targetEmployee, year);
             LeaveBalance balance = leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndLeaveYear(
-                            employee.getId(), leaveType.getId(), year)
+                            targetEmployee.getId(), leaveType.getId(), year)
                     .orElseThrow(() -> new InvalidLeaveRequestException("Leave balance not configured for " + leaveType.getName()));
 
             if (balance.getAvailableDays().compareTo(BigDecimal.ZERO) <= 0) {
@@ -139,7 +228,8 @@ public class LeaveService {
 
         LeaveRequest leaveRequest = new LeaveRequest();
         leaveRequest.setRequestNumber(generateRequestNumber());
-        leaveRequest.setEmployee(employee);
+        leaveRequest.setEmployee(targetEmployee);
+        leaveRequest.setFiledBy(actingEmployee);
         leaveRequest.setLeaveType(leaveType);
         leaveRequest.setStartDate(request.getStartDate());
         leaveRequest.setEndDate(request.getEndDate());
@@ -148,21 +238,36 @@ public class LeaveService {
         leaveRequest.setStatus("DRAFT");
         leaveRequest = leaveRequestRepository.save(leaveRequest);
 
-        recordHistory(leaveRequest.getId(), employee.getId(), "CREATED", null, "DRAFT", "Application created in draft status");
+        boolean isProxy = !actingEmployee.getId().equals(targetEmployee.getId());
+        String remarks = isProxy
+                ? "Application created in draft status by " + formatEmployeeName(actingEmployee) + " on behalf of " + formatEmployeeName(targetEmployee)
+                : "Application created in draft status";
+
+        recordHistory(leaveRequest.getId(), actingEmployee.getId(), "CREATED", null, "DRAFT", remarks);
 
         return toLeaveRequestResponse(leaveRequest);
     }
 
     /**
-     * 5. Submit application
+     * 5. Submit application (self)
      */
     @Transactional
     public LeaveRequestResponse submitApplication(UUID requestId, Employees employee) {
+        return submitApplication(requestId, employee, false);
+    }
+
+    /**
+     * 5b. Submit application (supports proxy submission by authorized supervisors/HR/management).
+     */
+    @Transactional
+    public LeaveRequestResponse submitApplication(UUID requestId, Employees actor, boolean allowProxy) {
         LeaveRequest leaveRequest = leaveRequestRepository.findById(requestId)
                 .orElseThrow(() -> new InvalidLeaveRequestException("Leave request not found"));
 
-        if (!leaveRequest.getEmployee().getId().equals(employee.getId())) {
-            throw new InvalidLeaveRequestException("You are not authorized to submit this application");
+        Employees applicant = leaveRequest.getEmployee();
+        boolean isOwner = applicant.getId().equals(actor.getId());
+        if (!isOwner && !allowProxy) {
+            throw new AccessDeniedException("You are not authorized to submit this application");
         }
 
         if (!"DRAFT".equalsIgnoreCase(leaveRequest.getStatus())) {
@@ -180,12 +285,12 @@ public class LeaveService {
             }
         }
 
-        // 2. Leave credit reservation (if paid leave)
+        // 2. Leave credit reservation (if paid leave) on applicant's balance
         if (Boolean.TRUE.equals(leaveType.getIsPaid())) {
             int year = leaveRequest.getStartDate().getYear();
-            initializeEmployeeBalances(employee, year);
+            initializeEmployeeBalances(applicant, year);
             LeaveBalance balance = leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndLeaveYear(
-                            employee.getId(), leaveType.getId(), year)
+                            applicant.getId(), leaveType.getId(), year)
                     .orElseThrow(() -> new InvalidLeaveRequestException("Leave balance not configured for " + leaveType.getName()));
 
             if (balance.getAvailableDays().compareTo(BigDecimal.ZERO) <= 0) {
@@ -198,7 +303,7 @@ public class LeaveService {
                         balance.getAvailableDays() + ", Requested: " + leaveRequest.getRequestedDays());
             }
 
-            // Reserve credits
+            // Reserve credits on applicant's balance
             balance.setReservedDays(balance.getReservedDays().add(leaveRequest.getRequestedDays()));
             leaveBalanceRepository.save(balance);
         }
@@ -210,27 +315,41 @@ public class LeaveService {
         // Create first approval stage record
         LeaveApproval approval = new LeaveApproval();
         approval.setLeaveRequest(leaveRequest);
-        approval.setApprover(employee); // initial placeholder until claimed by supervisor
+        approval.setApprover(applicant); // initial placeholder until claimed by supervisor
         approval.setApprovalStage("SUPERVISOR");
         approval.setDecision("PENDING");
         leaveApprovalRepository.save(approval);
 
-        recordHistory(leaveRequest.getId(), employee.getId(), "SUBMITTED", "DRAFT", "PENDING_SUPERVISOR",
-                "Submitted application for supervisor review and reserved " + leaveRequest.getRequestedDays() + " days.");
+        String remarks = isOwner
+                ? "Submitted application for supervisor review and reserved " + leaveRequest.getRequestedDays() + " days."
+                : "Submitted by " + formatEmployeeName(actor) + " on behalf of " + formatEmployeeName(applicant)
+                        + " for supervisor review and reserved " + leaveRequest.getRequestedDays() + " days.";
+
+        recordHistory(leaveRequest.getId(), actor.getId(), "SUBMITTED", "DRAFT", "PENDING_SUPERVISOR", remarks);
 
         return toLeaveRequestResponse(leaveRequest);
     }
 
     /**
-     * 6. Request cancellation
+     * 6. Request cancellation (self)
      */
     @Transactional
     public LeaveRequestResponse cancelApplication(UUID requestId, Employees employee, String reason) {
+        return cancelApplication(requestId, employee, reason, false);
+    }
+
+    /**
+     * 6b. Request cancellation (supports proxy cancellation by authorized supervisors/HR/management).
+     */
+    @Transactional
+    public LeaveRequestResponse cancelApplication(UUID requestId, Employees actor, String reason, boolean allowProxy) {
         LeaveRequest leaveRequest = leaveRequestRepository.findById(requestId)
                 .orElseThrow(() -> new InvalidLeaveRequestException("Leave request not found"));
 
-        if (!leaveRequest.getEmployee().getId().equals(employee.getId())) {
-            throw new InvalidLeaveRequestException("You are not authorized to cancel this application");
+        Employees applicant = leaveRequest.getEmployee();
+        boolean isOwner = applicant.getId().equals(actor.getId());
+        if (!isOwner && !allowProxy) {
+            throw new AccessDeniedException("You are not authorized to cancel this application");
         }
 
         String oldStatus = leaveRequest.getStatus();
@@ -241,10 +360,10 @@ public class LeaveService {
         int year = leaveRequest.getStartDate().getYear();
         LeaveType leaveType = leaveRequest.getLeaveType();
 
-        // Release reserved days if pending
+        // Release reserved days / reverse consumed days on applicant's balance
         if (Boolean.TRUE.equals(leaveType.getIsPaid())) {
             Optional<LeaveBalance> balanceOpt = leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndLeaveYear(
-                    employee.getId(), leaveType.getId(), year);
+                    applicant.getId(), leaveType.getId(), year);
 
             if (balanceOpt.isPresent()) {
                 LeaveBalance balance = balanceOpt.get();
@@ -259,21 +378,26 @@ public class LeaveService {
                     leaveBalanceRepository.save(balance);
 
                     LeaveTransaction tx = new LeaveTransaction();
-                    tx.setEmployee(employee);
+                    tx.setEmployee(applicant);
                     tx.setLeaveType(leaveType);
                     tx.setLeaveRequest(leaveRequest);
                     tx.setTransactionType("REVERSAL");
                     tx.setDays(leaveRequest.getRequestedDays());
                     tx.setRemarks("Reversal for cancelled approved application " + leaveRequest.getRequestNumber());
-                    tx.setCreatedBy(employee.getId());
+                    tx.setCreatedBy(actor.getId());
                     leaveTransactionRepository.save(tx);
                 }
             }
         }
 
+        String defaultReason = isOwner
+                ? "Cancelled by applicant"
+                : "Cancelled by " + formatEmployeeName(actor) + " on behalf of " + formatEmployeeName(applicant);
+        String resolvedReason = (reason != null && !reason.trim().isEmpty()) ? reason.trim() : defaultReason;
+
         leaveRequest.setStatus("CANCELLED");
         leaveRequest.setCancelledAt(LocalDateTime.now());
-        leaveRequest.setCancellationReason(reason != null ? reason.trim() : "Cancelled by applicant");
+        leaveRequest.setCancellationReason(resolvedReason);
         leaveRequest = leaveRequestRepository.save(leaveRequest);
 
         // Close any pending approval rows so the cancelled request is removed from approval queues
@@ -287,7 +411,7 @@ public class LeaveService {
             }
         }
 
-        recordHistory(leaveRequest.getId(), employee.getId(), "CANCELLED", oldStatus, "CANCELLED",
+        recordHistory(leaveRequest.getId(), actor.getId(), "CANCELLED", oldStatus, "CANCELLED",
                 leaveRequest.getCancellationReason());
 
         return toLeaveRequestResponse(leaveRequest);
@@ -644,12 +768,24 @@ public class LeaveService {
                 .build();
     }
 
+    private String formatEmployeeName(Employees employee) {
+        if (employee == null) {
+            return "";
+        }
+        String first = employee.getFirstName() != null ? employee.getFirstName().trim() : "";
+        String last = employee.getLastName() != null ? employee.getLastName().trim() : "";
+        return (first + " " + last).trim();
+    }
+
     private LeaveRequestResponse toLeaveRequestResponse(LeaveRequest req) {
-        String empName = req.getEmployee() != null
-                ? req.getEmployee().getFirstName() + " " + req.getEmployee().getLastName()
-                : "";
+        String empName = formatEmployeeName(req.getEmployee());
         String deptName = req.getEmployee() != null ? req.getEmployee().getDeptName() : "";
         String empNum = req.getEmployee() != null ? req.getEmployee().getEmployeeNumber() : "";
+        UUID filedById = req.getFiledById();
+        String filedByName = req.getFiledBy() != null ? formatEmployeeName(req.getFiledBy()) : null;
+        boolean filedOnBehalf = filedById != null
+                && req.getEmployeeId() != null
+                && !filedById.equals(req.getEmployeeId());
 
         return LeaveRequestResponse.builder()
                 .id(req.getId())
@@ -669,6 +805,9 @@ public class LeaveService {
                 .submittedAt(req.getSubmittedAt())
                 .cancelledAt(req.getCancelledAt())
                 .cancellationReason(req.getCancellationReason())
+                .filedById(filedById)
+                .filedByName(filedByName)
+                .filedOnBehalf(filedOnBehalf)
                 .createdAt(req.getCreatedAt())
                 .updatedAt(req.getUpdatedAt())
                 .build();

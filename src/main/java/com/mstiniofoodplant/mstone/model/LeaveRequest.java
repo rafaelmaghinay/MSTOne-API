@@ -66,6 +66,10 @@ public class LeaveRequest {
     @Column(name = "reviewed_at")
     private LocalDateTime reviewedAt;
 
+    @ManyToOne
+    @JoinColumn(name = "filed_by")
+    private Employees filedBy;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -213,6 +217,18 @@ public class LeaveRequest {
 
     public void setReviewedAt(LocalDateTime reviewedAt) {
         this.reviewedAt = reviewedAt;
+    }
+
+    public Employees getFiledBy() {
+        return filedBy;
+    }
+
+    public void setFiledBy(Employees filedBy) {
+        this.filedBy = filedBy;
+    }
+
+    public UUID getFiledById() {
+        return filedBy != null ? filedBy.getId() : null;
     }
 
     public LocalDateTime getCreatedAt() {

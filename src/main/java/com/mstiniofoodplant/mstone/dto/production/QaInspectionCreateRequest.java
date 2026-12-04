@@ -1,7 +1,9 @@
 package com.mstiniofoodplant.mstone.dto.production;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.mstiniofoodplant.mstone.enums.QaProductDisposition;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
@@ -28,6 +30,17 @@ public class QaInspectionCreateRequest {
     private BigDecimal recoveredPartsWeightKg;
     private BigDecimal condemnedPartsWeightKg;
     private BigDecimal fullyCondemnedWeightKg;
+
+    @DecimalMin(value = "0.0", message = "Conveyor speed cannot be negative")
+    @JsonAlias({ "conveyor_speed", "conveyorSpeed" })
+    private BigDecimal conveyorSpeed;
+
+    @JsonAlias({ "scalder_temperature", "scalderTemperature", "scalderTemp", "scalder_temp" })
+    private BigDecimal scalderTemperature;
+
+    @DecimalMin(value = "0.0", message = "Stunner voltage cannot be negative")
+    @JsonAlias({ "stunner_voltage", "stunnerVoltage" })
+    private BigDecimal stunnerVoltage;
 
     private List<FccRecoveryDetailDto> recoveryDetails = new ArrayList<>();
 
@@ -93,6 +106,30 @@ public class QaInspectionCreateRequest {
 
     public void setFullyCondemnedWeightKg(BigDecimal fullyCondemnedWeightKg) {
         this.fullyCondemnedWeightKg = fullyCondemnedWeightKg;
+    }
+
+    public BigDecimal getConveyorSpeed() {
+        return conveyorSpeed;
+    }
+
+    public void setConveyorSpeed(BigDecimal conveyorSpeed) {
+        this.conveyorSpeed = conveyorSpeed;
+    }
+
+    public BigDecimal getScalderTemperature() {
+        return scalderTemperature;
+    }
+
+    public void setScalderTemperature(BigDecimal scalderTemperature) {
+        this.scalderTemperature = scalderTemperature;
+    }
+
+    public BigDecimal getStunnerVoltage() {
+        return stunnerVoltage;
+    }
+
+    public void setStunnerVoltage(BigDecimal stunnerVoltage) {
+        this.stunnerVoltage = stunnerVoltage;
     }
 
     public List<FccRecoveryDetailDto> getRecoveryDetails() {

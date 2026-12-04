@@ -85,6 +85,7 @@ import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -485,7 +486,9 @@ class InventoryServiceTest {
         assertEquals(StockReceiptStatus.RECEIVED, response.getStatus());
         assertNotNull(response.getConfirmedAt());
 
-        verify(inventoryBalanceRepository).save(any(InventoryBalance.class));
+        ArgumentCaptor<InventoryBalance> balanceCaptor = ArgumentCaptor.forClass(InventoryBalance.class);
+        verify(inventoryBalanceRepository).save(balanceCaptor.capture());
+        assertEquals(new BigDecimal("100.00"), balanceCaptor.getValue().getQuantityOnHand());
         verify(inventoryMovementRepository).save(any(InventoryMovement.class));
     }
 

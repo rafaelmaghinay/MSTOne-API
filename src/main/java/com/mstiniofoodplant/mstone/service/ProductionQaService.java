@@ -156,6 +156,11 @@ public class ProductionQaService {
                 request.getCondemnedPartsWeightKg(),
                 request.getFullyCondemnedWeightKg());
 
+        // Process parameters (conveyor speed, scalder temperature, stunner voltage)
+        inspection.setConveyorSpeed(request.getConveyorSpeed());
+        inspection.setScalderTemperature(request.getScalderTemperature());
+        inspection.setStunnerVoltage(request.getStunnerVoltage());
+
         // Defect reasons
         if (request.getDefectReasonIds() != null && !request.getDefectReasonIds().isEmpty()) {
             Set<QaDefectReason> reasons = new HashSet<>(defectReasonRepository.findAllById(request.getDefectReasonIds()));
@@ -218,6 +223,16 @@ public class ProductionQaService {
                 request.getRecoveredPartsWeightKg(),
                 request.getCondemnedPartsWeightKg(),
                 request.getFullyCondemnedWeightKg());
+
+        if (request.getConveyorSpeed() != null) {
+            inspection.setConveyorSpeed(request.getConveyorSpeed());
+        }
+        if (request.getScalderTemperature() != null) {
+            inspection.setScalderTemperature(request.getScalderTemperature());
+        }
+        if (request.getStunnerVoltage() != null) {
+            inspection.setStunnerVoltage(request.getStunnerVoltage());
+        }
 
         if (request.getDefectReasonIds() != null) {
             Set<QaDefectReason> reasons = new HashSet<>(defectReasonRepository.findAllById(request.getDefectReasonIds()));
@@ -576,6 +591,10 @@ public class ProductionQaService {
         dto.setRecoveredPartsWeightKg(i.getRecoveredPartsWeightKg());
         dto.setCondemnedPartsWeightKg(i.getCondemnedPartsWeightKg());
         dto.setFullyCondemnedWeightKg(i.getFullyCondemnedWeightKg());
+
+        dto.setConveyorSpeed(i.getConveyorSpeed());
+        dto.setScalderTemperature(i.getScalderTemperature());
+        dto.setStunnerVoltage(i.getStunnerVoltage());
 
         if (i.getDefectReasons() != null) {
             dto.setDefectReasons(i.getDefectReasons().stream()

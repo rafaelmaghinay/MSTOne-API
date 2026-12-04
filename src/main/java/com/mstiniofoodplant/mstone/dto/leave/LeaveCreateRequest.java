@@ -15,6 +15,9 @@ import java.util.UUID;
 @AllArgsConstructor
 public class LeaveCreateRequest {
 
+    @JsonAlias({ "employee_id", "employeeId", "targetEmployeeId", "target_employee_id" })
+    private UUID employeeId;
+
     @JsonAlias({ "leave_type_id", "leaveTypeId" })
     private UUID leaveTypeId;
 

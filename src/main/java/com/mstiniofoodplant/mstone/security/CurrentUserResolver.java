@@ -608,4 +608,35 @@ public class CurrentUserResolver {
             throw new AccessDeniedException("Access denied: " + operationDescription + " requires early-release authorization from Production Supervisor, QA, COO, or CEO. Your role (" + role + ") cannot authorize early release.");
         }
     }
+
+    // =========================================================================
+    // LEAVE PROXY / SUPERVISOR PERMISSIONS
+    // =========================================================================
+
+    /**
+     * Checks if caller can apply, submit, cancel, and view leave applications/balances
+     * on behalf of another employee (e.g. employees without web app access).
+     * Allowed: Production Supervisor, Supervisor, HR, COO, CEO, System Admin.
+     */
+    public boolean hasLeaveProxyAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("PRODUCTION_SUPERVISOR") ||
+               roles.contains("SUPERVISOR") ||
+               roles.contains("HR") ||
+               roles.contains("COO") ||
+               roles.contains("CEO");
+    }
+
+    public void requireLeaveProxyAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasLeaveProxyAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to Production Supervisor, Supervisor, HR, or Management. Your role (" + role + ") does not have permission.");
+        }
+    }
 }

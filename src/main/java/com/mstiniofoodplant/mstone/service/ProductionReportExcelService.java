@@ -256,6 +256,7 @@ public class ProductionReportExcelService {
         // Sheet 2: Inspection Details
         List<String> detailHeaders = Arrays.asList(
                 "Inspection No.", "Order No.", "Production Date", "Disposition", "Affected Heads",
+                "Conveyor Speed", "Scalder Temp (°C)", "Stunner Voltage (V)",
                 "Defect Codes", "Defect Reasons", "Inspected By", "Inspected At", "Remarks"
         );
         List<List<Object>> detailRows = new ArrayList<>();
@@ -264,13 +265,16 @@ public class ProductionReportExcelService {
                     r.getInspectionNumber(), r.getOrderNumber(), r.getProductionDate(),
                     r.getDisposition() != null ? r.getDisposition().name() : "",
                     r.getAffectedHeads(),
+                    r.getConveyorSpeed(),
+                    r.getScalderTemperature(),
+                    r.getStunnerVoltage(),
                     String.join(", ", r.getDefectReasonCodes()),
                     String.join(", ", r.getDefectReasonNames()),
                     r.getInspectedByName(), r.getInspectedAt(), r.getRemarks()
             ));
         }
         List<Object> detailTotal = Arrays.asList(
-                "TOTAL UNIQUE AFFECTED", "", "", "", report.getTotalUniqueAffectedHeads(), "", "", "", "", ""
+                "TOTAL UNIQUE AFFECTED", "", "", "", report.getTotalUniqueAffectedHeads(), "", "", "", "", "", "", "", ""
         );
 
         return ExcelExportUtil.buildWorkbook(Arrays.asList(
