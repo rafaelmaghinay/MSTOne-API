@@ -17,6 +17,7 @@ import com.mstiniofoodplant.mstone.enums.AssetCondition;
 import com.mstiniofoodplant.mstone.enums.AssetStatus;
 import com.mstiniofoodplant.mstone.enums.TrackingType;
 import com.mstiniofoodplant.mstone.model.Employees;
+import com.mstiniofoodplant.mstone.model.Department;
 import com.mstiniofoodplant.mstone.model.InventoryBalance;
 import com.mstiniofoodplant.mstone.model.InventoryMovement;
 import com.mstiniofoodplant.mstone.model.Item;
@@ -195,6 +196,27 @@ class InventoryServiceTest {
         employee.setId(UUID.randomUUID());
         employee.setFirstName("Juan");
         employee.setLastName("Dela Cruz");
+    }
+
+    @Test
+    void getStockIssuanceLookups_ReturnsEmployeeAndDepartmentOptions() {
+        employee.setEmployeeNumber("EMP-001");
+        Department department = new Department();
+        department.setId(UUID.randomUUID());
+        department.setDeptName("Production");
+        when(employeesRepository.findAll()).thenReturn(List.of(employee));
+        when(departmentRepository.findAll()).thenReturn(List.of(department));
+
+        var response = inventoryService.getStockIssuanceLookups();
+
+        assertEquals(1, response.employees().size());
+        assertEquals(employee.getId(), response.employees().get(0).id());
+        assertEquals("EMP-001", response.employees().get(0).employeeNumber());
+        assertEquals("Juan", response.employees().get(0).firstName());
+        assertEquals("Dela Cruz", response.employees().get(0).lastName());
+        assertEquals(1, response.departments().size());
+        assertEquals(department.getId(), response.departments().get(0).id());
+        assertEquals("Production", response.departments().get(0).deptName());
     }
 
     @Test

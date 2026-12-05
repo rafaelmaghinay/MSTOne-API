@@ -96,16 +96,24 @@ class RoleBasedAccessControlTest {
     @Test
     void employeeRole_CannotAccessEmployeesEndpoint() {
         doThrow(new AccessDeniedException("Access denied")).when(currentUserResolver)
-                .requirePrivilegedAccess(any(), anyString());
+                .requireEmployeeReadAccess(any(), anyString());
 
         ResponseEntity<ApiResponse> response = employeesController.getAllEmployees(mockRequest);
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
     }
 
     @Test
+    void inventoryRole_CanListEmployees() {
+        doNothing().when(currentUserResolver).requireEmployeeReadAccess(any(), anyString());
+
+        ResponseEntity<ApiResponse> response = employeesController.getAllEmployees(mockRequest);
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+    }
+
+    @Test
     void employeeRole_CannotAccessDepartmentsEndpoint() {
         doThrow(new AccessDeniedException("Access denied")).when(currentUserResolver)
-                .requirePrivilegedAccess(any(), anyString());
+                .requireHrManageAccess(any(), anyString());
 
         ResponseEntity<ApiResponse> response = departmentsController.getDepartments(mockRequest);
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
@@ -209,7 +217,7 @@ class RoleBasedAccessControlTest {
     void employeeRole_CannotDeleteEmployee() {
         UUID employeeId = UUID.randomUUID();
         doThrow(new AccessDeniedException("Access denied")).when(currentUserResolver)
-                .requirePrivilegedAccess(any(), anyString());
+                .requireHrManageAccess(any(), anyString());
 
         ResponseEntity<ApiResponse> response = employeesController.deleteEmployee(mockRequest, employeeId);
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
@@ -218,10 +226,25 @@ class RoleBasedAccessControlTest {
     @Test
     void systemAdminRole_CanDeleteEmployee() {
         UUID employeeId = UUID.randomUUID();
-        doNothing().when(currentUserResolver).requirePrivilegedAccess(any(), anyString());
+        doNothing().when(currentUserResolver).requireHrManageAccess(any(), anyString());
         doNothing().when(employeesService).deleteEmployee(employeeId);
 
         ResponseEntity<ApiResponse> response = employeesController.deleteEmployee(mockRequest, employeeId);
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+    }
+
+    @Test
+    void hrRole_CanUpdateEmployee() {
+        UUID employeeId = UUID.randomUUID();
+        com.mstiniofoodplant.mstone.dto.EmployeeUpdateRequest req = new com.mstiniofoodplant.mstone.dto.EmployeeUpdateRequest();
+        req.setEmployeeNumber("EMP-001");
+        req.setFirstName("Maria");
+        req.setLastName("Santos");
+        req.setEmail("maria@mstone.local");
+        req.setRole("Employee");
+
+        doNothing().when(currentUserResolver).requireHrManageAccess(any(), anyString());
+        ResponseEntity<ApiResponse> response = employeesController.updateEmployee(mockRequest, employeeId, req);
         assertEquals(HttpStatus.OK, response.getStatusCode());
     }
 }

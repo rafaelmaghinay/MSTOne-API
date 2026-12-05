@@ -61,6 +61,7 @@ import com.mstiniofoodplant.mstone.dto.inventory.InventoryAdjustmentUpdateReques
 import com.mstiniofoodplant.mstone.dto.inventory.StockIssuanceCreateRequest;
 import com.mstiniofoodplant.mstone.dto.inventory.StockIssuanceItemRequest;
 import com.mstiniofoodplant.mstone.dto.inventory.StockIssuanceItemResponse;
+import com.mstiniofoodplant.mstone.dto.inventory.StockIssuanceLookupsResponse;
 import com.mstiniofoodplant.mstone.dto.inventory.StockIssuanceResponse;
 import com.mstiniofoodplant.mstone.dto.inventory.StockIssuanceUpdateRequest;
 import com.mstiniofoodplant.mstone.dto.inventory.StockReturnCreateRequest;
@@ -1190,6 +1191,23 @@ public class InventoryService {
     // =========================================================================
     // 8. STOCK ISSUANCES & EQUIPMENT ACCOUNTABILITY (PHASE 3)
     // =========================================================================
+
+    @Transactional(readOnly = true)
+    public StockIssuanceLookupsResponse getStockIssuanceLookups() {
+        List<StockIssuanceLookupsResponse.EmployeeOption> employees = employeesRepository.findAll().stream()
+                .map(employee -> new StockIssuanceLookupsResponse.EmployeeOption(
+                        employee.getId(),
+                        employee.getEmployeeNumber(),
+                        employee.getFirstName(),
+                        employee.getLastName()))
+                .collect(Collectors.toList());
+        List<StockIssuanceLookupsResponse.DepartmentOption> departments = departmentRepository.findAll().stream()
+                .map(department -> new StockIssuanceLookupsResponse.DepartmentOption(
+                        department.getId(),
+                        department.getDeptName()))
+                .collect(Collectors.toList());
+        return new StockIssuanceLookupsResponse(employees, departments);
+    }
 
     @Transactional(readOnly = true)
     public List<StockIssuanceResponse> searchStockIssuances(

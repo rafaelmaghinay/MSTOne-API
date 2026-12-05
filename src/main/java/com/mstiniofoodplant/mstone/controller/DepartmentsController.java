@@ -35,7 +35,7 @@ public class DepartmentsController {
     @GetMapping
     public ResponseEntity<ApiResponse> getDepartments(HttpServletRequest request) {
         try {
-            currentUserResolver.requirePrivilegedAccess(request, "Listing departments");
+            currentUserResolver.requireHrManageAccess(request, "Listing departments");
             return ResponseEntity.ok(new ApiResponse(
                     true,
                     "Departments retrieved successfully",

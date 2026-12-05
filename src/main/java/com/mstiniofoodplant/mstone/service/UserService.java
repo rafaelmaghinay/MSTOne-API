@@ -121,9 +121,79 @@ public class UserService {
 
     @Transactional
     public UserResponse updateUser(UUID id, UserUpdateRequest request) {
-        // Verify user exists - DO NOT modify the users table!
-        if (!usersRepository.existsById(id)) {
-            throw new IllegalArgumentException("User not found: " + id);
+        Users user = usersRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("User not found: " + id));
+
+        // 0. Update user profile & account status fields when supplied
+        boolean userModified = false;
+
+        if (request.getUsername() != null && !request.getUsername().trim().isEmpty()) {
+            String newUsername = request.getUsername().trim();
+            if (!newUsername.equals(user.getUsername())) {
+                usersRepository.findByUsername(newUsername)
+                        .filter(other -> !other.getId().equals(id))
+                        .ifPresent(other -> {
+                            throw new IllegalArgumentException("Username already exists: " + newUsername);
+                        });
+                user.setUsername(newUsername);
+                userModified = true;
+            }
+        }
+
+        if (request.getEmail() != null && !request.getEmail().trim().isEmpty()) {
+            String newEmail = request.getEmail().trim();
+            if (!newEmail.equalsIgnoreCase(user.getEmail())) {
+                usersRepository.findByEmailIgnoreCase(newEmail)
+                        .filter(other -> !other.getId().equals(id))
+                        .ifPresent(other -> {
+                            throw new IllegalArgumentException("Email already exists: " + newEmail);
+                        });
+                user.setEmail(newEmail);
+                userModified = true;
+            }
+        }
+
+        if (request.getFirstName() != null && !request.getFirstName().trim().isEmpty()) {
+            String newFirstName = request.getFirstName().trim();
+            if (!Objects.equals(newFirstName, user.getFirstName())) {
+                user.setFirstName(newFirstName);
+                userModified = true;
+            }
+        }
+
+        if (request.getMiddleName() != null) {
+            String trimmedMiddle = request.getMiddleName().trim();
+            String newMiddleName = trimmedMiddle.isEmpty() ? null : trimmedMiddle;
+            if (!Objects.equals(newMiddleName, user.getMiddleName())) {
+                user.setMiddleName(newMiddleName);
+                userModified = true;
+            }
+        }
+
+        if (request.getLastName() != null && !request.getLastName().trim().isEmpty()) {
+            String newLastName = request.getLastName().trim();
+            if (!Objects.equals(newLastName, user.getLastName())) {
+                user.setLastName(newLastName);
+                userModified = true;
+            }
+        }
+
+        if (request.getActive() != null && request.getActive() != user.isActive()) {
+            user.setActive(request.getActive());
+            userModified = true;
+        }
+
+        if (request.getLocked() != null && request.getLocked() != user.isLocked()) {
+            user.setLocked(request.getLocked());
+            if (!request.getLocked()) {
+                user.setFailedLoginAttempts(0);
+            }
+            userModified = true;
+        }
+
+        if (userModified) {
+            user.setUpdatedAt(LocalDateTime.now());
+            usersRepository.save(user);
         }
 
         // 1. Fetch current user_roles records for this user

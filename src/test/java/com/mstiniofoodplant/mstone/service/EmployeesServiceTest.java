@@ -157,4 +157,44 @@ class EmployeesServiceTest {
                 IllegalArgumentException.class,
                 () -> employeesService.deleteEmployee(employeeId));
     }
+
+    @Test
+    void getNextEmployeeNumber_EmptyTable_DefaultsToEmp001() {
+        when(employeesRepository.findAllEmployeeNumbers()).thenReturn(java.util.List.of());
+        when(employeesRepository.existsByEmployeeNumberIgnoreCase("EMP-001")).thenReturn(false);
+
+        assertEquals("EMP-001", employeesService.getNextEmployeeNumber());
+    }
+
+    @Test
+    void getNextEmployeeNumber_ExistingEmpPrefix_IncrementsHighest() {
+        when(employeesRepository.findAllEmployeeNumbers())
+                .thenReturn(java.util.List.of("EMP-001", "EMP-002", "EMP-009"));
+        when(employeesRepository.existsByEmployeeNumberIgnoreCase("EMP-010")).thenReturn(false);
+
+        assertEquals("EMP-010", employeesService.getNextEmployeeNumber());
+    }
+
+    @Test
+    void createEmployee_BlankEmployeeNumber_AutoGeneratesNextNumber() {
+        EmployeeCreateRequest request = new EmployeeCreateRequest();
+        request.setEmployeeNumber("   ");
+        request.setFirstName("Ana");
+        request.setLastName("Reyes");
+        request.setEmail("ana.reyes@mstone.local");
+        request.setRole("Employee");
+
+        when(employeesRepository.findAllEmployeeNumbers())
+                .thenReturn(java.util.List.of("EMP-001", "EMP-002"));
+        when(employeesRepository.existsByEmployeeNumberIgnoreCase("EMP-003")).thenReturn(false);
+        when(employeesRepository.save(any(Employees.class))).thenAnswer(invocation -> {
+            Employees emp = invocation.getArgument(0);
+            emp.setId(employeeId);
+            return emp;
+        });
+
+        EmployeeResponse response = employeesService.createEmployee(request);
+
+        assertEquals("EMP-003", response.getEmployeeNumber());
+    }
 }

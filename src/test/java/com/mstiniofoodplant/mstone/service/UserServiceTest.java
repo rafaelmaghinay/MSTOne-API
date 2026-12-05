@@ -75,7 +75,7 @@ class UserServiceTest {
 
     @Test
     void updateUser_AddsRoleSuccessfully_WithoutDeletingExistingRoles() {
-        when(usersRepository.existsById(userId)).thenReturn(true);
+        when(usersRepository.findById(userId)).thenReturn(Optional.of(existingUser));
         when(rolesRepository.findByRoleNameIgnoreCase("System Admin")).thenReturn(Optional.of(devRole));
 
         // Existing role: Employee (1L)
@@ -89,7 +89,6 @@ class UserServiceTest {
         request.setRole("System Admin");
 
         // When getUserById is called:
-        when(usersRepository.findById(userId)).thenReturn(Optional.of(existingUser));
         when(rolesRepository.findById(employeeRole.getId())).thenReturn(Optional.of(employeeRole));
 
         UserResponse response = userService.updateUser(userId, request);
@@ -101,7 +100,7 @@ class UserServiceTest {
 
     @Test
     void updateUser_ChangesRoleId_WhenActionIsChange() {
-        when(usersRepository.existsById(userId)).thenReturn(true);
+        when(usersRepository.findById(userId)).thenReturn(Optional.of(existingUser));
         when(rolesRepository.findByRoleNameIgnoreCase("System Admin")).thenReturn(Optional.of(devRole));
 
         User_Roles existingUr = new User_Roles();
@@ -114,7 +113,6 @@ class UserServiceTest {
         request.setRole("System Admin");
         request.setAction("change");
 
-        when(usersRepository.findById(userId)).thenReturn(Optional.of(existingUser));
         when(rolesRepository.findById(devRole.getId())).thenReturn(Optional.of(devRole));
 
         UserResponse response = userService.updateUser(userId, request);
@@ -127,7 +125,7 @@ class UserServiceTest {
 
     @Test
     void updateUser_DoesNotInsertDuplicate_WhenRoleAlreadyExists() {
-        when(usersRepository.existsById(userId)).thenReturn(true);
+        when(usersRepository.findById(userId)).thenReturn(Optional.of(existingUser));
         when(rolesRepository.findByRoleNameIgnoreCase("Employee")).thenReturn(Optional.of(employeeRole));
 
         User_Roles existingUr = new User_Roles();
@@ -139,7 +137,6 @@ class UserServiceTest {
         UserUpdateRequest request = new UserUpdateRequest();
         request.setRole("Employee");
 
-        when(usersRepository.findById(userId)).thenReturn(Optional.of(existingUser));
         when(rolesRepository.findById(employeeRole.getId())).thenReturn(Optional.of(employeeRole));
 
         UserResponse response = userService.updateUser(userId, request);
@@ -151,7 +148,7 @@ class UserServiceTest {
 
     @Test
     void updateUser_ThrowsWhenRoleNotFound() {
-        when(usersRepository.existsById(userId)).thenReturn(true);
+        when(usersRepository.findById(userId)).thenReturn(Optional.of(existingUser));
         when(rolesRepository.findByRoleNameIgnoreCase("NON_EXISTENT")).thenReturn(Optional.empty());
         when(rolesRepository.findByRoleName("NON_EXISTENT")).thenReturn(Optional.empty());
         when(rolesRepository.findAll()).thenReturn(List.of(employeeRole, devRole));
@@ -164,7 +161,7 @@ class UserServiceTest {
 
     @Test
     void updateUser_SyncsRolesAndDeletesUncheckedRoles() {
-        when(usersRepository.existsById(userId)).thenReturn(true);
+        when(usersRepository.findById(userId)).thenReturn(Optional.of(existingUser));
         when(rolesRepository.findByRoleNameIgnoreCase("Employee")).thenReturn(Optional.of(employeeRole));
 
         User_Roles empUr = new User_Roles();
@@ -180,7 +177,6 @@ class UserServiceTest {
         when(userRolesRepository.findAllByUserId(userId))
                 .thenReturn(List.of(empUr, devUr))
                 .thenReturn(List.of(empUr));
-        when(usersRepository.findById(userId)).thenReturn(Optional.of(existingUser));
         when(rolesRepository.findById(employeeRole.getId())).thenReturn(Optional.of(employeeRole));
 
         UserUpdateRequest request = new UserUpdateRequest();
@@ -198,7 +194,7 @@ class UserServiceTest {
 
     @Test
     void updateUser_RemovesRole_WhenRemoveRoleIsProvided() {
-        when(usersRepository.existsById(userId)).thenReturn(true);
+        when(usersRepository.findById(userId)).thenReturn(Optional.of(existingUser));
         when(rolesRepository.findByRoleNameIgnoreCase("System Admin")).thenReturn(Optional.of(devRole));
 
         User_Roles empUr = new User_Roles();
@@ -214,7 +210,6 @@ class UserServiceTest {
         when(userRolesRepository.findAllByUserId(userId))
                 .thenReturn(List.of(empUr, devUr))
                 .thenReturn(List.of(empUr));
-        when(usersRepository.findById(userId)).thenReturn(Optional.of(existingUser));
         when(rolesRepository.findById(employeeRole.getId())).thenReturn(Optional.of(employeeRole));
 
         UserUpdateRequest request = new UserUpdateRequest();
@@ -226,5 +221,26 @@ class UserServiceTest {
         assertEquals(List.of("Employee"), response.getRoles());
         verify(userRolesRepository).delete(devUr);
         verify(userRolesRepository).flush();
+    }
+
+    @Test
+    void updateUser_UpdatesMiddleNameAndProfileFields() {
+        when(usersRepository.findById(userId)).thenReturn(Optional.of(existingUser));
+        when(usersRepository.save(any(Users.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRolesRepository.findAllByUserId(userId)).thenReturn(List.of());
+
+        UserUpdateRequest request = new UserUpdateRequest();
+        request.setFirstName("Juan");
+        request.setMiddleName("Santos");
+        request.setLastName("Dela Cruz");
+        request.setActive(false);
+
+        UserResponse response = userService.updateUser(userId, request);
+
+        assertEquals("Juan", response.getFirstName());
+        assertEquals("Santos", response.getMiddleName());
+        assertEquals("Dela Cruz", response.getLastName());
+        assertEquals(false, response.isActive());
+        verify(usersRepository).save(existingUser);
     }
 }

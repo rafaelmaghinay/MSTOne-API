@@ -238,6 +238,29 @@ public class CurrentUserResolver {
     }
 
     /**
+     * Checks if caller has HR management privileges (System Admin, ADMIN, HR, HR Admin, CEO, COO).
+     */
+    public boolean hasHrManageAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("HR") ||
+               roles.contains("CEO") ||
+               roles.contains("COO");
+    }
+
+    public void requireHrManageAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasHrManageAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to HR or Management. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
      * Checks if caller has inventory management privileges (System Admin, ADMIN, CEO, COO, Inventory).
      */
     public boolean hasInventoryManageAccess(HttpServletRequest request) {
@@ -637,6 +660,29 @@ public class CurrentUserResolver {
                 throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
             throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to Production Supervisor, Supervisor, HR, or Management. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Checks if caller can read the employee directory (GET /api/employees, GET /api/employees/{id}).
+     * Allowed: Leave proxy roles (Production Supervisor, Supervisor, HR, COO, CEO, System Admin)
+     * plus Inventory (for receiving/issuance/asset custodian lookups without granting HR portal access).
+     */
+    public boolean hasEmployeeReadAccess(HttpServletRequest request) {
+        if (hasLeaveProxyAccess(request)) return true;
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("INVENTORY");
+    }
+
+    public void requireEmployeeReadAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasEmployeeReadAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to HR, Inventory, Supervisors, or Management. Your role (" + role + ") does not have permission.");
         }
     }
 }

@@ -36,7 +36,7 @@ public class EmployeesController {
     @GetMapping
     public ResponseEntity<ApiResponse> getAllEmployees(HttpServletRequest request) {
         try {
-            currentUserResolver.requireLeaveProxyAccess(request, "Listing employees");
+            currentUserResolver.requireEmployeeReadAccess(request, "Listing employees");
             return ResponseEntity.ok(new ApiResponse(
                     true, "Employees retrieved successfully",
                     employeesService.getAllEmployees()));
@@ -51,7 +51,7 @@ public class EmployeesController {
             HttpServletRequest request,
             @Valid @RequestBody EmployeeCreateRequest createRequest) {
         try {
-            currentUserResolver.requirePrivilegedAccess(request, "Creating employee records");
+            currentUserResolver.requireHrManageAccess(request, "Creating employee records");
             return ResponseEntity.status(HttpStatus.CREATED).body(new ApiResponse(
                     true, "Employee created successfully",
                     employeesService.createEmployee(createRequest)));
@@ -64,12 +64,25 @@ public class EmployeesController {
         }
     }
 
+    @GetMapping("/next-number")
+    public ResponseEntity<ApiResponse> getNextEmployeeNumber(HttpServletRequest request) {
+        try {
+            currentUserResolver.requireLeaveProxyAccess(request, "Generating next employee number");
+            return ResponseEntity.ok(new ApiResponse(
+                    true, "Next employee number retrieved successfully",
+                    employeesService.getNextEmployeeNumber()));
+        } catch (AccessDeniedException exception) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(new ApiResponse(false, exception.getMessage()));
+        }
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse> getEmployee(
             HttpServletRequest request,
             @PathVariable UUID id) {
         try {
-            currentUserResolver.requireLeaveProxyAccess(request, "Viewing employee profiles");
+            currentUserResolver.requireEmployeeReadAccess(request, "Viewing employee profiles");
             return ResponseEntity.ok(new ApiResponse(
                     true, "Employee retrieved successfully",
                     employeesService.getEmployee(id)));
@@ -88,7 +101,7 @@ public class EmployeesController {
             @PathVariable UUID id,
             @Valid @RequestBody EmployeeUpdateRequest updateRequest) {
         try {
-            currentUserResolver.requirePrivilegedAccess(request, "Updating employee profiles");
+            currentUserResolver.requireHrManageAccess(request, "Updating employee profiles");
             return ResponseEntity.ok(new ApiResponse(
                     true, "Employee updated successfully",
                     employeesService.updateEmployee(id, updateRequest)));
@@ -106,7 +119,7 @@ public class EmployeesController {
             HttpServletRequest request,
             @PathVariable UUID id) {
         try {
-            currentUserResolver.requirePrivilegedAccess(request, "Deleting employee profiles");
+            currentUserResolver.requireHrManageAccess(request, "Deleting employee profiles");
             employeesService.deleteEmployee(id);
             return ResponseEntity.ok(
                     new ApiResponse(true, "Employee deleted successfully", null));

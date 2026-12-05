@@ -13,6 +13,7 @@ import com.mstiniofoodplant.mstone.dto.inventory.WarehouseRequest;
 import com.mstiniofoodplant.mstone.dto.inventory.StockReceiptCreateRequest;
 import com.mstiniofoodplant.mstone.dto.inventory.StockReceiptUpdateRequest;
 import com.mstiniofoodplant.mstone.dto.inventory.StockIssuanceCreateRequest;
+import com.mstiniofoodplant.mstone.dto.inventory.StockIssuanceLookupsResponse;
 import com.mstiniofoodplant.mstone.dto.inventory.StockIssuanceUpdateRequest;
 import com.mstiniofoodplant.mstone.dto.inventory.StockReturnCreateRequest;
 import com.mstiniofoodplant.mstone.dto.inventory.StockTransferCreateRequest;
@@ -726,6 +727,17 @@ public class InventoryController {
     // =========================================================================
     // 8. STOCK ISSUANCE & EMPLOYEE ACCOUNTABILITY (PHASE 3)
     // =========================================================================
+
+    @GetMapping("/issuances/lookups")
+    public ResponseEntity<ApiResponse> getStockIssuanceLookups(HttpServletRequest request) {
+        try {
+            currentUserResolver.requireInventoryViewAccess(request, "Viewing stock issuance employee and department options");
+            StockIssuanceLookupsResponse lookups = inventoryService.getStockIssuanceLookups();
+            return ResponseEntity.ok(new ApiResponse(true, "Stock issuance options retrieved successfully", lookups));
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ApiResponse(false, e.getMessage()));
+        }
+    }
 
     @GetMapping("/issuances")
     public ResponseEntity<ApiResponse> getIssuances(
