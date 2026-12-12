@@ -7,11 +7,13 @@ import com.mstiniofoodplant.mstone.dto.production.ProductionOutputUpdateRequest;
 import com.mstiniofoodplant.mstone.enums.ProductionOrderStatus;
 import com.mstiniofoodplant.mstone.enums.QaProductDisposition;
 import com.mstiniofoodplant.mstone.model.Employees;
+import com.mstiniofoodplant.mstone.model.LiveChickenReceipt;
 import com.mstiniofoodplant.mstone.model.ProductionAuditLog;
 import com.mstiniofoodplant.mstone.model.ProductionOrder;
 import com.mstiniofoodplant.mstone.model.ProductionOutput;
 import com.mstiniofoodplant.mstone.model.ProductionQaInspection;
 import com.mstiniofoodplant.mstone.repository.EmployeesRepository;
+import com.mstiniofoodplant.mstone.repository.LiveChickenReceiptRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionAuditLogRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionHourlyLogRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionOrderRepository;
@@ -54,6 +56,9 @@ class ProductionOutputServiceTest {
 
     @Mock
     private ProductionOrderRepository orderRepository;
+
+    @Mock
+    private LiveChickenReceiptRepository receiptRepository;
 
     @Mock
     private ProductionHourlyLogRepository hourlyLogRepository;
@@ -140,8 +145,11 @@ class ProductionOutputServiceTest {
         assertEquals(12000, response.getHeadsProcessed());
         assertEquals(new BigDecimal("74.00"), response.getDressingYieldPercent());
 
-        // Saleable Yield = (17500 + 120 + 50) / 24000 = 17670 / 24000 * 100 = 73.63%
-        assertEquals(new BigDecimal("73.63"), response.getSaleableProductYieldPercent());
+        // Regular Whole Weight = Total Dressed (17760) - FCB Whole (120) - FCC Recovered (50) = 17590.000
+        assertEquals(new BigDecimal("17590.000"), response.getRegularWholeWeightKg());
+
+        // Saleable Yield = (17590 + 120 + 50) / 24000 = 17760 / 24000 * 100 = 74.00%
+        assertEquals(new BigDecimal("74.00"), response.getSaleableProductYieldPercent());
 
         // Total classified = 11855 + 80 + 40 + 25 = 12,000 -> variance 0
         assertEquals(0, response.getReconciliationVarianceHeads());
@@ -227,6 +235,8 @@ class ProductionOutputServiceTest {
         assertEquals(new BigDecimal("15.000"), response.getFccCondemnedWeightKg());
         assertEquals(10, response.getFullyCondemnedHeads());
         assertEquals(new BigDecimal("15.000"), response.getFullyCondemnedWeightKg());
+        // Regular Whole Weight = 14800 - 0 - 45 = 14755.000
+        assertEquals(new BigDecimal("14755.000"), response.getRegularWholeWeightKg());
         assertTrue(response.getIsReconciled());
     }
 
@@ -285,6 +295,7 @@ class ProductionOutputServiceTest {
 
         assertNotNull(response);
         assertEquals(new BigDecimal("75.00"), response.getDressingYieldPercent());
+        assertEquals(new BigDecimal("15000.000"), response.getRegularWholeWeightKg());
         assertEquals("Updated with final cold storage weight", response.getRemarks());
         verify(auditLogRepository, times(1)).save(any(ProductionAuditLog.class));
     }
@@ -337,5 +348,138 @@ class ProductionOutputServiceTest {
         assertEquals(0, preview.getReconciliationVarianceHeads());
         assertTrue(preview.getIsReconciled());
         assertTrue(preview.getReconciliationStatusMessage().contains("Reconciliation Balanced"));
+    }
+
+    @Test
+    @DisplayName("Should reject daily output when processed or dressed heads include DOA or DAA birds")
+    void createAndUpdateOutput_rejectsDoaAndDaaProcessedOrDressed() {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(activeOrder));
+        when(outputRepository.existsByProductionOrderId(orderId)).thenReturn(false);
+        when(outputRepository.findTopOutputNumbersByPrefix("POUT-2026-")).thenReturn(Collections.emptyList());
+        when(outputRepository.findByOutputNumber("POUT-2026-0001")).thenReturn(Optional.empty());
+        when(qaInspectionRepository.findByProductionOrderIdOrderByInspectedAtAsc(orderId)).thenReturn(Collections.emptyList());
+
+        // Delivered 10000, DOA 40, DAA 20 => available = 9940
+        LiveChickenReceipt receipt = new LiveChickenReceipt();
+        receipt.setDeliveredHeads(10000);
+        receipt.setActualDoa(40);
+        receipt.setActualDaa(20);
+        receipt.recalculateAllowances();
+        when(receiptRepository.findByProductionOrderId(orderId)).thenReturn(Collections.singletonList(receipt));
+
+        // 1. Rejects when headsProcessed (9950) > available (9940)
+        ProductionOutputCreateRequest badProcessedReq = new ProductionOutputCreateRequest();
+        badProcessedReq.setProductionOrderId(orderId);
+        badProcessedReq.setHeadsProcessed(9950);
+        badProcessedReq.setLiveWeightProcessedKg(new BigDecimal("19900.000"));
+        badProcessedReq.setDressedWeightKg(new BigDecimal("14700.000"));
+        badProcessedReq.setRegularWholeHeads(9940);
+        badProcessedReq.setRegularWholeWeightKg(new BigDecimal("14700.000"));
+
+        IllegalArgumentException ex1 = assertThrows(IllegalArgumentException.class,
+                () -> outputService.createOutput(badProcessedReq, request));
+        assertTrue(ex1.getMessage().contains("DOA (40) and DAA (20) birds must not be processed or dressed"));
+
+        // 2. Rejects when headsProcessed (9940) <= available, but dressed heads (9960) > available (9940)
+        ProductionOutputCreateRequest badDressedReq = new ProductionOutputCreateRequest();
+        badDressedReq.setProductionOrderId(orderId);
+        badDressedReq.setHeadsProcessed(9940);
+        badDressedReq.setLiveWeightProcessedKg(new BigDecimal("19880.000"));
+        badDressedReq.setDressedWeightKg(new BigDecimal("14700.000"));
+        badDressedReq.setRegularWholeHeads(9900);
+        badDressedReq.setFcbHeads(60); // 9900 + 60 = 9960 dressed > 9940 available
+        badDressedReq.setRegularWholeWeightKg(new BigDecimal("14600.000"));
+
+        IllegalArgumentException ex2 = assertThrows(IllegalArgumentException.class,
+                () -> outputService.createOutput(badDressedReq, request));
+        assertTrue(ex2.getMessage().contains("DOA (40) and DAA (20) birds must not be processed or dressed"));
+
+        // 3. Rejects on updateOutput when dressed heads are raised above available (9940)
+        UUID outputId = UUID.randomUUID();
+        ProductionOutput existing = new ProductionOutput();
+        existing.setId(outputId);
+        existing.setOutputNumber("POUT-2026-0001");
+        existing.setProductionOrder(activeOrder);
+        existing.setHeadsProcessed(9940);
+        existing.setRegularWholeHeads(9940);
+        when(outputRepository.findById(outputId)).thenReturn(Optional.of(existing));
+
+        ProductionOutputUpdateRequest updateReq = new ProductionOutputUpdateRequest();
+        updateReq.setRegularWholeHeads(9950);
+
+        IllegalArgumentException ex3 = assertThrows(IllegalArgumentException.class,
+                () -> outputService.updateOutput(outputId, updateReq, request));
+        assertTrue(ex3.getMessage().contains("DOA (40) and DAA (20) birds must not be processed or dressed"));
+    }
+
+    @Test
+    @DisplayName("Should auto-calculate regularWholeWeightKg as dressedWeightKg - fcbWeightKg - fccRecoveredWeightKg and reject excess weights")
+    void regularWholeWeight_formulaAndValidation() {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(currentUserResolver.resolveCurrentEmployee(request)).thenReturn(lineLeader);
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(activeOrder));
+        when(outputRepository.existsByProductionOrderId(orderId)).thenReturn(false);
+        when(outputRepository.findTopOutputNumbersByPrefix("POUT-2026-")).thenReturn(Collections.emptyList());
+        when(outputRepository.findByOutputNumber("POUT-2026-0001")).thenReturn(Optional.empty());
+        when(qaInspectionRepository.findByProductionOrderIdOrderByInspectedAtAsc(orderId)).thenReturn(Collections.emptyList());
+        when(outputRepository.save(any(ProductionOutput.class))).thenAnswer(invocation -> {
+            ProductionOutput saved = invocation.getArgument(0);
+            if (saved.getId() == null) {
+                saved.setId(UUID.randomUUID());
+            }
+            return saved;
+        });
+
+        // 1. Omitting regularWholeWeightKg calculates dressed - fcb - fccRecovered = 15000.500 - 250.250 - 75.125 = 14675.125
+        ProductionOutputCreateRequest createRequest = new ProductionOutputCreateRequest();
+        createRequest.setProductionOrderId(orderId);
+        createRequest.setHeadsProcessed(10000);
+        createRequest.setLiveWeightProcessedKg(new BigDecimal("20000.000"));
+        createRequest.setDressedWeightKg(new BigDecimal("15000.500"));
+        createRequest.setRegularWholeHeads(9850);
+        createRequest.setRegularWholeWeightKg(null);
+        createRequest.setFcbHeads(100);
+        createRequest.setFcbWeightKg(new BigDecimal("250.250"));
+        createRequest.setFccHeads(50);
+        createRequest.setFccRecoveredWeightKg(new BigDecimal("75.125"));
+
+        ProductionOutputResponse created = outputService.createOutput(createRequest, request);
+        assertEquals(new BigDecimal("14675.125"), created.getRegularWholeWeightKg());
+
+        // 2. Updating fcbWeightKg and fccRecoveredWeightKg recalculates regularWholeWeightKg automatically
+        UUID outputId = UUID.randomUUID();
+        ProductionOutput existing = new ProductionOutput();
+        existing.setId(outputId);
+        existing.setOutputNumber("POUT-2026-0001");
+        existing.setProductionOrder(activeOrder);
+        existing.setHeadsProcessed(10000);
+        existing.setLiveWeightProcessedKg(new BigDecimal("20000.000"));
+        existing.setDressedWeightKg(new BigDecimal("15000.500"));
+        existing.setRegularWholeHeads(9850);
+        existing.setFcbWeightKg(new BigDecimal("250.250"));
+        existing.setFccRecoveredWeightKg(new BigDecimal("75.125"));
+        when(outputRepository.findById(outputId)).thenReturn(Optional.of(existing));
+
+        ProductionOutputUpdateRequest updateReq = new ProductionOutputUpdateRequest();
+        updateReq.setFcbWeightKg(new BigDecimal("300.000"));
+        updateReq.setFccRecoveredWeightKg(new BigDecimal("100.500"));
+        ProductionOutputResponse updated = outputService.updateOutput(outputId, updateReq, request);
+        // 15000.500 - 300.000 - 100.500 = 14600.000
+        assertEquals(new BigDecimal("14600.000"), updated.getRegularWholeWeightKg());
+
+        // 3. Rejects when fcbWeightKg + fccRecoveredWeightKg > dressedWeightKg
+        ProductionOutputCreateRequest invalidReq = new ProductionOutputCreateRequest();
+        invalidReq.setProductionOrderId(orderId);
+        invalidReq.setHeadsProcessed(10000);
+        invalidReq.setLiveWeightProcessedKg(new BigDecimal("20000.000"));
+        invalidReq.setDressedWeightKg(new BigDecimal("1000.000"));
+        invalidReq.setRegularWholeHeads(9850);
+        invalidReq.setFcbWeightKg(new BigDecimal("700.000"));
+        invalidReq.setFccRecoveredWeightKg(new BigDecimal("350.000"));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> outputService.createOutput(invalidReq, request));
+        assertTrue(ex.getMessage().contains("cannot exceed Total Dressed Chicken Weight"));
     }
 }

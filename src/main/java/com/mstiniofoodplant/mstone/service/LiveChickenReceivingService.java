@@ -69,6 +69,14 @@ public class LiveChickenReceivingService {
                 request.getActualDoa(),
                 request.getActualDaa(),
                 request.getNetLiveWeightKg());
+        validateOptionalNonNegativeCounts(
+                request.getBirdsPerCoop(),
+                request.getHeadsWithdrawnFromBroiler(),
+                request.getNumberOfHarvesters(),
+                request.getSmallUnhangedHeads(),
+                request.getDoaWeightKg(),
+                request.getDaaWeightKg(),
+                request.getSmallUnhangedWeightKg());
 
         int year = order.getProductionDate() != null ? order.getProductionDate().getYear() : LocalDate.now().getYear();
         String receivingNumber = generateReceivingNumber(year);
@@ -85,17 +93,32 @@ public class LiveChickenReceivingService {
         receipt.setHelper1(request.getHelper1() != null ? request.getHelper1().trim() : null);
         receipt.setHelper2(request.getHelper2() != null ? request.getHelper2().trim() : null);
         receipt.setTotalCoops(request.getTotalCoops());
+        receipt.setBirdsPerCoop(request.getBirdsPerCoop());
         receipt.setBroilerAge(request.getBroilerAge());
-        receipt.setBuilding(request.getBuilding() != null ? request.getBuilding().trim() : null);
+        receipt.setTripNumber(request.getTripNumber() != null ? request.getTripNumber().trim() : null);
+        receipt.setHeadsWithdrawnFromBroiler(request.getHeadsWithdrawnFromBroiler());
+        receipt.setBroilerAddress(request.getBroilerAddress() != null ? request.getBroilerAddress().trim() : null);
         receipt.setPenNumber(request.getPenNumber() != null ? request.getPenNumber().trim() : null);
         receipt.setSex(normalizeSex(request.getSex()));
+        receipt.setFeedsWithdrawalTime(request.getFeedsWithdrawalTime());
+        receipt.setBaviDepartureTime(request.getBaviDepartureTime());
+        receipt.setFarmArrivalTime(request.getFarmArrivalTime());
+        receipt.setLoadingStartTime(request.getLoadingStartTime());
+        receipt.setLoadingEndTime(request.getLoadingEndTime());
+        receipt.setFarmDepartureTime(request.getFarmDepartureTime());
+        receipt.setBaviArrivalTime(request.getBaviArrivalTime());
+        receipt.setWeighingTime(request.getWeighingTime());
+        receipt.setHangingTime(request.getHangingTime());
+        receipt.setNumberOfHarvesters(request.getNumberOfHarvesters());
         receipt.setArrivalTime(request.getArrivalTime() != null ? request.getArrivalTime() : LocalDateTime.now());
-        receipt.setUnloadingStart(request.getUnloadingStart());
-        receipt.setUnloadingEnd(request.getUnloadingEnd());
 
         receipt.setDeliveredHeads(request.getDeliveredHeads());
         receipt.setActualDoa(request.getActualDoa() != null ? request.getActualDoa() : 0);
+        receipt.setDoaWeightKg(request.getDoaWeightKg() != null ? request.getDoaWeightKg() : BigDecimal.ZERO);
         receipt.setActualDaa(request.getActualDaa() != null ? request.getActualDaa() : 0);
+        receipt.setDaaWeightKg(request.getDaaWeightKg() != null ? request.getDaaWeightKg() : BigDecimal.ZERO);
+        receipt.setSmallUnhangedHeads(request.getSmallUnhangedHeads() != null ? request.getSmallUnhangedHeads() : 0);
+        receipt.setSmallUnhangedWeightKg(request.getSmallUnhangedWeightKg() != null ? request.getSmallUnhangedWeightKg() : BigDecimal.ZERO);
         receipt.setNetLiveWeightKg(request.getNetLiveWeightKg());
 
         if (request.getDoaAllowanceRate() != null && request.getDoaAllowanceRate().compareTo(BigDecimal.ZERO) > 0) {
@@ -115,7 +138,8 @@ public class LiveChickenReceivingService {
         receipt.setRemarks(request.getRemarks());
         receipt.setReceivedBy(currentEmployee);
 
-        // PrePersist will trigger recalculateAllowances()
+        // Recalculate acceptedHeads (excluding DOA) and availableHeads (excluding DOA and DAA) immediately
+        receipt.recalculateAllowances();
         LiveChickenReceipt saved = receiptRepository.save(receipt);
 
         recordAuditLog(order, "live_chicken_receipts", saved.getId(), "CREATE", currentEmployee,
@@ -145,6 +169,14 @@ public class LiveChickenReceivingService {
         BigDecimal weight = request.getNetLiveWeightKg() != null ? request.getNetLiveWeightKg() : receipt.getNetLiveWeightKg();
 
         validateReceivingCounts(delivered, doa, daa, weight);
+        validateOptionalNonNegativeCounts(
+                request.getBirdsPerCoop(),
+                request.getHeadsWithdrawnFromBroiler(),
+                request.getNumberOfHarvesters(),
+                request.getSmallUnhangedHeads(),
+                request.getDoaWeightKg(),
+                request.getDaaWeightKg(),
+                request.getSmallUnhangedWeightKg());
 
         if (request.getSupplierName() != null) receipt.setSupplierName(request.getSupplierName().trim());
         if (request.getFarmOrigin() != null) receipt.setFarmOrigin(request.getFarmOrigin().trim());
@@ -155,23 +187,39 @@ public class LiveChickenReceivingService {
         if (request.getHelper1() != null) receipt.setHelper1(request.getHelper1().trim());
         if (request.getHelper2() != null) receipt.setHelper2(request.getHelper2().trim());
         if (request.getTotalCoops() != null) receipt.setTotalCoops(request.getTotalCoops());
+        if (request.getBirdsPerCoop() != null) receipt.setBirdsPerCoop(request.getBirdsPerCoop());
         if (request.getBroilerAge() != null) receipt.setBroilerAge(request.getBroilerAge());
-        if (request.getBuilding() != null) receipt.setBuilding(request.getBuilding().trim());
+        if (request.getTripNumber() != null) receipt.setTripNumber(request.getTripNumber().trim());
+        if (request.getHeadsWithdrawnFromBroiler() != null) receipt.setHeadsWithdrawnFromBroiler(request.getHeadsWithdrawnFromBroiler());
+        if (request.getBroilerAddress() != null) receipt.setBroilerAddress(request.getBroilerAddress().trim());
         if (request.getPenNumber() != null) receipt.setPenNumber(request.getPenNumber().trim());
         if (request.getSex() != null) receipt.setSex(normalizeSex(request.getSex()));
+        if (request.getFeedsWithdrawalTime() != null) receipt.setFeedsWithdrawalTime(request.getFeedsWithdrawalTime());
+        if (request.getBaviDepartureTime() != null) receipt.setBaviDepartureTime(request.getBaviDepartureTime());
+        if (request.getFarmArrivalTime() != null) receipt.setFarmArrivalTime(request.getFarmArrivalTime());
+        if (request.getLoadingStartTime() != null) receipt.setLoadingStartTime(request.getLoadingStartTime());
+        if (request.getLoadingEndTime() != null) receipt.setLoadingEndTime(request.getLoadingEndTime());
+        if (request.getFarmDepartureTime() != null) receipt.setFarmDepartureTime(request.getFarmDepartureTime());
+        if (request.getBaviArrivalTime() != null) receipt.setBaviArrivalTime(request.getBaviArrivalTime());
+        if (request.getWeighingTime() != null) receipt.setWeighingTime(request.getWeighingTime());
+        if (request.getHangingTime() != null) receipt.setHangingTime(request.getHangingTime());
+        if (request.getNumberOfHarvesters() != null) receipt.setNumberOfHarvesters(request.getNumberOfHarvesters());
         if (request.getArrivalTime() != null) receipt.setArrivalTime(request.getArrivalTime());
-        if (request.getUnloadingStart() != null) receipt.setUnloadingStart(request.getUnloadingStart());
-        if (request.getUnloadingEnd() != null) receipt.setUnloadingEnd(request.getUnloadingEnd());
 
         receipt.setDeliveredHeads(delivered);
         receipt.setActualDoa(doa);
+        if (request.getDoaWeightKg() != null) receipt.setDoaWeightKg(request.getDoaWeightKg());
         receipt.setActualDaa(daa);
+        if (request.getDaaWeightKg() != null) receipt.setDaaWeightKg(request.getDaaWeightKg());
+        if (request.getSmallUnhangedHeads() != null) receipt.setSmallUnhangedHeads(request.getSmallUnhangedHeads());
+        if (request.getSmallUnhangedWeightKg() != null) receipt.setSmallUnhangedWeightKg(request.getSmallUnhangedWeightKg());
         receipt.setNetLiveWeightKg(weight);
 
         if (request.getDoaAllowanceRate() != null) receipt.setDoaAllowanceRate(request.getDoaAllowanceRate());
         if (request.getDaaAllowanceRate() != null) receipt.setDaaAllowanceRate(request.getDaaAllowanceRate());
         if (request.getRemarks() != null) receipt.setRemarks(request.getRemarks());
 
+        receipt.recalculateAllowances();
         LiveChickenReceipt updated = receiptRepository.save(receipt);
 
         recordAuditLog(updated.getProductionOrder(), "live_chicken_receipts", updated.getId(), "UPDATE", currentEmployee,
@@ -228,10 +276,14 @@ public class LiveChickenReceivingService {
 
         int totalDelivered = 0;
         int totalDoa = 0;
+        BigDecimal totalDoaWeight = BigDecimal.ZERO;
         int totalDoaAllowance = 0;
         int totalAccepted = 0;
         int totalDaa = 0;
+        BigDecimal totalDaaWeight = BigDecimal.ZERO;
         int totalDaaAllowance = 0;
+        int totalSmallUnhangedHeads = 0;
+        BigDecimal totalSmallUnhangedWeight = BigDecimal.ZERO;
         int totalAvailable = 0;
         BigDecimal totalNetWeight = BigDecimal.ZERO;
         int doaExceededTrucks = 0;
@@ -240,10 +292,20 @@ public class LiveChickenReceivingService {
         for (LiveChickenReceipt r : receipts) {
             totalDelivered += (r.getDeliveredHeads() != null ? r.getDeliveredHeads() : 0);
             totalDoa += (r.getActualDoa() != null ? r.getActualDoa() : 0);
+            if (r.getDoaWeightKg() != null) {
+                totalDoaWeight = totalDoaWeight.add(r.getDoaWeightKg());
+            }
             totalDoaAllowance += (r.getDoaAllowanceHeads() != null ? r.getDoaAllowanceHeads() : 0);
             totalAccepted += (r.getAcceptedHeads() != null ? r.getAcceptedHeads() : 0);
             totalDaa += (r.getActualDaa() != null ? r.getActualDaa() : 0);
+            if (r.getDaaWeightKg() != null) {
+                totalDaaWeight = totalDaaWeight.add(r.getDaaWeightKg());
+            }
             totalDaaAllowance += (r.getDaaAllowanceHeads() != null ? r.getDaaAllowanceHeads() : 0);
+            totalSmallUnhangedHeads += (r.getSmallUnhangedHeads() != null ? r.getSmallUnhangedHeads() : 0);
+            if (r.getSmallUnhangedWeightKg() != null) {
+                totalSmallUnhangedWeight = totalSmallUnhangedWeight.add(r.getSmallUnhangedWeightKg());
+            }
             totalAvailable += (r.getAvailableHeads() != null ? r.getAvailableHeads() : 0);
 
             if (r.getNetLiveWeightKg() != null) {
@@ -260,10 +322,14 @@ public class LiveChickenReceivingService {
 
         summary.setTotalDeliveredHeads(totalDelivered);
         summary.setTotalActualDoa(totalDoa);
+        summary.setTotalDoaWeightKg(totalDoaWeight.setScale(2, RoundingMode.HALF_UP));
         summary.setTotalDoaAllowanceHeads(totalDoaAllowance);
         summary.setTotalAcceptedHeads(totalAccepted);
         summary.setTotalActualDaa(totalDaa);
+        summary.setTotalDaaWeightKg(totalDaaWeight.setScale(2, RoundingMode.HALF_UP));
         summary.setTotalDaaAllowanceHeads(totalDaaAllowance);
+        summary.setTotalSmallUnhangedHeads(totalSmallUnhangedHeads);
+        summary.setTotalSmallUnhangedWeightKg(totalSmallUnhangedWeight.setScale(2, RoundingMode.HALF_UP));
         summary.setTotalAvailableHeads(totalAvailable);
         summary.setTotalNetLiveWeightKg(totalNetWeight.setScale(2, RoundingMode.HALF_UP));
 
@@ -324,6 +390,37 @@ public class LiveChickenReceivingService {
         }
         if (netWeight == null || netWeight.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Net live weight must be greater than zero kg");
+        }
+    }
+
+    private void validateOptionalNonNegativeCounts(
+            Integer birdsPerCoop,
+            Integer headsWithdrawnFromBroiler,
+            Integer numberOfHarvesters,
+            Integer smallUnhangedHeads,
+            BigDecimal doaWeightKg,
+            BigDecimal daaWeightKg,
+            BigDecimal smallUnhangedWeightKg) {
+        if (birdsPerCoop != null && birdsPerCoop < 0) {
+            throw new IllegalArgumentException("Birds per coop cannot be negative");
+        }
+        if (headsWithdrawnFromBroiler != null && headsWithdrawnFromBroiler < 0) {
+            throw new IllegalArgumentException("Number of heads withdrawn from broiler cannot be negative");
+        }
+        if (numberOfHarvesters != null && numberOfHarvesters < 0) {
+            throw new IllegalArgumentException("Number of harvesters cannot be negative");
+        }
+        if (smallUnhangedHeads != null && smallUnhangedHeads < 0) {
+            throw new IllegalArgumentException("Small/unhanged birds heads cannot be negative");
+        }
+        if (doaWeightKg != null && doaWeightKg.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("DOA weight (kg) cannot be negative");
+        }
+        if (daaWeightKg != null && daaWeightKg.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("DAA weight (kg) cannot be negative");
+        }
+        if (smallUnhangedWeightKg != null && smallUnhangedWeightKg.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Small/unhanged birds weight (kg) cannot be negative");
         }
     }
 
@@ -391,18 +488,33 @@ public class LiveChickenReceivingService {
         dto.setHelper1(r.getHelper1());
         dto.setHelper2(r.getHelper2());
         dto.setTotalCoops(r.getTotalCoops());
+        dto.setBirdsPerCoop(r.getBirdsPerCoop());
         dto.setBroilerAge(r.getBroilerAge());
-        dto.setBuilding(r.getBuilding());
+        dto.setTripNumber(r.getTripNumber());
+        dto.setHeadsWithdrawnFromBroiler(r.getHeadsWithdrawnFromBroiler());
+        dto.setBroilerAddress(r.getBroilerAddress());
         dto.setPenNumber(r.getPenNumber());
         dto.setSex(r.getSex());
+        dto.setFeedsWithdrawalTime(r.getFeedsWithdrawalTime());
+        dto.setBaviDepartureTime(r.getBaviDepartureTime());
+        dto.setFarmArrivalTime(r.getFarmArrivalTime());
+        dto.setLoadingStartTime(r.getLoadingStartTime());
+        dto.setLoadingEndTime(r.getLoadingEndTime());
+        dto.setFarmDepartureTime(r.getFarmDepartureTime());
+        dto.setBaviArrivalTime(r.getBaviArrivalTime());
+        dto.setWeighingTime(r.getWeighingTime());
+        dto.setHangingTime(r.getHangingTime());
+        dto.setNumberOfHarvesters(r.getNumberOfHarvesters());
         dto.setArrivalTime(r.getArrivalTime());
-        dto.setUnloadingStart(r.getUnloadingStart());
-        dto.setUnloadingEnd(r.getUnloadingEnd());
 
         dto.setDeliveredHeads(r.getDeliveredHeads());
         dto.setActualDoa(r.getActualDoa());
+        dto.setDoaWeightKg(r.getDoaWeightKg());
         dto.setAcceptedHeads(r.getAcceptedHeads());
         dto.setActualDaa(r.getActualDaa());
+        dto.setDaaWeightKg(r.getDaaWeightKg());
+        dto.setSmallUnhangedHeads(r.getSmallUnhangedHeads());
+        dto.setSmallUnhangedWeightKg(r.getSmallUnhangedWeightKg());
         dto.setAvailableHeads(r.getAvailableHeads());
 
         dto.setNetLiveWeightKg(r.getNetLiveWeightKg());

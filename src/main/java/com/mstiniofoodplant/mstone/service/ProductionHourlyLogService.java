@@ -8,11 +8,13 @@ import com.mstiniofoodplant.mstone.dto.production.OrderHourlyMonitoringResponse;
 import com.mstiniofoodplant.mstone.enums.HourlyLogStatus;
 import com.mstiniofoodplant.mstone.enums.ProductionOrderStatus;
 import com.mstiniofoodplant.mstone.model.Employees;
+import com.mstiniofoodplant.mstone.model.LiveChickenReceipt;
 import com.mstiniofoodplant.mstone.model.ProductionAuditLog;
 import com.mstiniofoodplant.mstone.model.ProductionHourlyLog;
 import com.mstiniofoodplant.mstone.model.ProductionOrder;
 import com.mstiniofoodplant.mstone.model.ProductionSchedule;
 import com.mstiniofoodplant.mstone.repository.EmployeesRepository;
+import com.mstiniofoodplant.mstone.repository.LiveChickenReceiptRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionAuditLogRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionHourlyLogRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionOrderRepository;
@@ -36,6 +38,7 @@ public class ProductionHourlyLogService {
 
     private final ProductionHourlyLogRepository hourlyLogRepository;
     private final ProductionOrderRepository orderRepository;
+    private final LiveChickenReceiptRepository receiptRepository;
     private final ProductionAuditLogRepository auditLogRepository;
     private final EmployeesRepository employeesRepository;
     private final CurrentUserResolver currentUserResolver;
@@ -43,11 +46,13 @@ public class ProductionHourlyLogService {
     public ProductionHourlyLogService(
             ProductionHourlyLogRepository hourlyLogRepository,
             ProductionOrderRepository orderRepository,
+            LiveChickenReceiptRepository receiptRepository,
             ProductionAuditLogRepository auditLogRepository,
             EmployeesRepository employeesRepository,
             CurrentUserResolver currentUserResolver) {
         this.hourlyLogRepository = hourlyLogRepository;
         this.orderRepository = orderRepository;
+        this.receiptRepository = receiptRepository;
         this.auditLogRepository = auditLogRepository;
         this.employeesRepository = employeesRepository;
         this.currentUserResolver = currentUserResolver;
@@ -86,6 +91,7 @@ public class ProductionHourlyLogService {
         log.setTargetHeads(target);
 
         int actual = (request.getActualHeads() != null) ? request.getActualHeads() : 0;
+        validateProcessedHeadsExcludeDoaAndDaa(order.getId(), actual, 0);
         log.setActualHeads(actual);
 
         log.setRemarks(request.getRemarks());
@@ -123,6 +129,11 @@ public class ProductionHourlyLogService {
         LocalTime end = (request.getEndTime() != null) ? request.getEndTime() : log.getEndTime();
         validateTimeInterval(start, end);
         checkTimeOverlap(order.getId(), start, end, log.getId());
+
+        if (request.getActualHeads() != null) {
+            int existingActual = log.getActualHeads() != null ? log.getActualHeads() : 0;
+            validateProcessedHeadsExcludeDoaAndDaa(order.getId(), request.getActualHeads(), existingActual);
+        }
 
         log.setStartTime(start);
         log.setEndTime(end);
@@ -375,6 +386,44 @@ public class ProductionHourlyLogService {
             throw new IllegalArgumentException("Time interval " + startTime + " - " + endTime +
                     " overlaps with existing log " + conflict.getTimeSlotLabel() +
                     " (" + conflict.getStartTime() + " - " + conflict.getEndTime() + ")");
+        }
+    }
+
+    private void validateProcessedHeadsExcludeDoaAndDaa(UUID orderId, int newActualHeads, int existingActualHeads) {
+        if (newActualHeads <= 0 || receiptRepository == null) {
+            return;
+        }
+        List<LiveChickenReceipt> receipts = receiptRepository.findByProductionOrderId(orderId);
+        if (receipts == null || receipts.isEmpty()) {
+            return;
+        }
+
+        int totalDelivered = 0;
+        int totalDoa = 0;
+        int totalDaa = 0;
+        int totalAvailable = 0;
+        for (LiveChickenReceipt r : receipts) {
+            int delivered = r.getDeliveredHeads() != null ? r.getDeliveredHeads() : 0;
+            int doa = r.getActualDoa() != null ? r.getActualDoa() : 0;
+            int daa = r.getActualDaa() != null ? r.getActualDaa() : 0;
+            int computedAvailable = Math.max(0, delivered - doa - daa);
+            int available = r.getAvailableHeads() != null
+                    ? Math.min(r.getAvailableHeads(), computedAvailable)
+                    : computedAvailable;
+            totalDelivered += delivered;
+            totalDoa += doa;
+            totalDaa += daa;
+            totalAvailable += available;
+        }
+
+        int currentTotal = hourlyLogRepository.sumActualHeadsByProductionOrderId(orderId);
+        int projectedTotal = Math.max(0, currentTotal - existingActualHeads) + newActualHeads;
+
+        if (projectedTotal > totalAvailable) {
+            throw new IllegalArgumentException(
+                    "Total processed heads (" + projectedTotal + ") cannot exceed available live birds for processing (" +
+                    totalAvailable + " out of " + totalDelivered + " delivered). DOA (" + totalDoa +
+                    ") and DAA (" + totalDaa + ") birds must not be processed or dressed.");
         }
     }
 

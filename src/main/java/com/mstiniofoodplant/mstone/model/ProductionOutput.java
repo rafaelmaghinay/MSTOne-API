@@ -101,7 +101,8 @@ public class ProductionOutput {
     }
 
     /**
-     * Recalculates dressing yield, saleable yield, and head reconciliation variance.
+     * Recalculates regular whole weight, dressing yield, saleable yield, and head reconciliation variance.
+     * Regular Whole Weight = Total Dressed Chicken Weight - FCB Whole Weight - FCC Recovered Weight.
      */
     public void recalculateYieldsAndReconciliation() {
         int hp = (headsProcessed != null) ? headsProcessed : 0;
@@ -116,9 +117,15 @@ public class ProductionOutput {
 
         BigDecimal liveWt = (liveWeightProcessedKg != null) ? liveWeightProcessedKg : BigDecimal.ZERO;
         BigDecimal dressedWt = (dressedWeightKg != null) ? dressedWeightKg : BigDecimal.ZERO;
-        BigDecimal regWt = (regularWholeWeightKg != null) ? regularWholeWeightKg : BigDecimal.ZERO;
         BigDecimal fcbWt = (fcbWeightKg != null) ? fcbWeightKg : BigDecimal.ZERO;
         BigDecimal fccRecWt = (fccRecoveredWeightKg != null) ? fccRecoveredWeightKg : BigDecimal.ZERO;
+
+        // Regular Whole Weight = Total Dressed Chicken Weight - FCB Whole Weight - FCC Recovered Weight
+        BigDecimal computedRegWt = dressedWt.subtract(fcbWt).subtract(fccRecWt);
+        this.regularWholeWeightKg = computedRegWt.compareTo(BigDecimal.ZERO) > 0
+                ? computedRegWt.setScale(3, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO.setScale(3, RoundingMode.HALF_UP);
+        BigDecimal regWt = this.regularWholeWeightKg;
 
         if (liveWt.compareTo(BigDecimal.ZERO) > 0) {
             // Dressing Yield = (Dressed Weight / Live Weight) * 100

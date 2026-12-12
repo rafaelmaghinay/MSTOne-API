@@ -30,7 +30,7 @@ public class ProductionOutputCreateRequest {
     @Min(value = 0, message = "Regular whole heads cannot be negative")
     private Integer regularWholeHeads;
 
-    @NotNull(message = "Regular whole weight in kg is required")
+    // Optional/ignored on input: backend calculates regularWholeWeightKg = dressedWeightKg - fcbWeightKg - fccRecoveredWeightKg
     @DecimalMin(value = "0.0", message = "Regular whole weight cannot be negative")
     private BigDecimal regularWholeWeightKg;
 

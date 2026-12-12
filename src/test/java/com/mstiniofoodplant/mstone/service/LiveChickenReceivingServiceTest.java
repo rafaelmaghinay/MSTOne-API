@@ -119,13 +119,30 @@ class LiveChickenReceivingServiceTest {
         createReq.setHelper1("Kiko");
         createReq.setHelper2("Noli");
         createReq.setTotalCoops(500);
+        createReq.setBirdsPerCoop(10);
         createReq.setBroilerAge(32);
-        createReq.setBuilding("Building 2");
+        createReq.setTripNumber("TRIP-01");
+        createReq.setHeadsWithdrawnFromBroiler(5020);
+        createReq.setBroilerAddress("Brgy. San Isidro, Santa Maria, Bulacan");
         createReq.setPenNumber("Pen 4");
         createReq.setSex("m/f");
+        createReq.setFeedsWithdrawalTime(LocalDateTime.of(2026, 11, 25, 18, 0));
+        createReq.setBaviDepartureTime(LocalDateTime.of(2026, 11, 25, 22, 0));
+        createReq.setFarmArrivalTime(LocalDateTime.of(2026, 11, 25, 23, 30));
+        createReq.setLoadingStartTime(LocalDateTime.of(2026, 11, 26, 0, 0));
+        createReq.setLoadingEndTime(LocalDateTime.of(2026, 11, 26, 2, 15));
+        createReq.setFarmDepartureTime(LocalDateTime.of(2026, 11, 26, 2, 30));
+        createReq.setBaviArrivalTime(LocalDateTime.of(2026, 11, 26, 4, 15));
+        createReq.setWeighingTime(LocalDateTime.of(2026, 11, 26, 4, 45));
+        createReq.setHangingTime(LocalDateTime.of(2026, 11, 26, 5, 30));
+        createReq.setNumberOfHarvesters(12);
         createReq.setDeliveredHeads(5000);
         createReq.setActualDoa(15);
+        createReq.setDoaWeightKg(new BigDecimal("25.50"));
         createReq.setActualDaa(12);
+        createReq.setDaaWeightKg(new BigDecimal("20.40"));
+        createReq.setSmallUnhangedHeads(8);
+        createReq.setSmallUnhangedWeightKg(new BigDecimal("9.60"));
         createReq.setNetLiveWeightKg(BigDecimal.valueOf(8500.00));
         createReq.setArrivalTime(LocalDateTime.of(2026, 11, 26, 6, 0));
 
@@ -138,12 +155,26 @@ class LiveChickenReceivingServiceTest {
         assertEquals("Kiko", response.getHelper1());
         assertEquals("Noli", response.getHelper2());
         assertEquals(500, response.getTotalCoops());
+        assertEquals(10, response.getBirdsPerCoop());
         assertEquals(32, response.getBroilerAge());
-        assertEquals("Building 2", response.getBuilding());
+        assertEquals("TRIP-01", response.getTripNumber());
+        assertEquals(5020, response.getHeadsWithdrawnFromBroiler());
+        assertEquals("Brgy. San Isidro, Santa Maria, Bulacan", response.getBroilerAddress());
         assertEquals("Pen 4", response.getPenNumber());
         assertEquals("M/F", response.getSex());
+        assertEquals(LocalDateTime.of(2026, 11, 25, 18, 0), response.getFeedsWithdrawalTime());
+        assertEquals(LocalDateTime.of(2026, 11, 25, 22, 0), response.getBaviDepartureTime());
+        assertEquals(LocalDateTime.of(2026, 11, 25, 23, 30), response.getFarmArrivalTime());
+        assertEquals(LocalDateTime.of(2026, 11, 26, 0, 0), response.getLoadingStartTime());
+        assertEquals(LocalDateTime.of(2026, 11, 26, 2, 15), response.getLoadingEndTime());
+        assertEquals(LocalDateTime.of(2026, 11, 26, 2, 30), response.getFarmDepartureTime());
+        assertEquals(LocalDateTime.of(2026, 11, 26, 4, 15), response.getBaviArrivalTime());
+        assertEquals(LocalDateTime.of(2026, 11, 26, 4, 45), response.getWeighingTime());
+        assertEquals(LocalDateTime.of(2026, 11, 26, 5, 30), response.getHangingTime());
+        assertEquals(12, response.getNumberOfHarvesters());
         assertEquals(5000, response.getDeliveredHeads());
         assertEquals(15, response.getActualDoa());
+        assertEquals(new BigDecimal("25.50"), response.getDoaWeightKg());
         // 5000 * 0.0033 = 16.5 -> rounded to 17
         assertEquals(17, response.getDoaAllowanceHeads());
         assertFalse(response.getDoaExceeded());
@@ -151,6 +182,9 @@ class LiveChickenReceivingServiceTest {
         // Accepted heads = 5000 - 15 = 4985
         assertEquals(4985, response.getAcceptedHeads());
         assertEquals(12, response.getActualDaa());
+        assertEquals(new BigDecimal("20.40"), response.getDaaWeightKg());
+        assertEquals(8, response.getSmallUnhangedHeads());
+        assertEquals(new BigDecimal("9.60"), response.getSmallUnhangedWeightKg());
         // 4985 * 0.0033 = 16.4505 -> rounded to 16
         assertEquals(16, response.getDaaAllowanceHeads());
         assertFalse(response.getDaaExceeded());
@@ -269,6 +303,76 @@ class LiveChickenReceivingServiceTest {
         req4.setActualDaa(10);
         req4.setNetLiveWeightKg(BigDecimal.ZERO);
         assertThrows(IllegalArgumentException.class, () -> receivingService.createReceipt(req4, request));
+
+        // Negative heads withdrawn from broiler
+        LiveChickenReceiptCreateRequest req5 = new LiveChickenReceiptCreateRequest();
+        req5.setProductionOrderId(orderId);
+        req5.setSupplierName("Test");
+        req5.setPlateNumber("ABC-111");
+        req5.setDeliveredHeads(1000);
+        req5.setNetLiveWeightKg(BigDecimal.valueOf(1700));
+        req5.setHeadsWithdrawnFromBroiler(-1);
+        assertThrows(IllegalArgumentException.class, () -> receivingService.createReceipt(req5, request));
+
+        // Negative number of harvesters
+        LiveChickenReceiptCreateRequest req6 = new LiveChickenReceiptCreateRequest();
+        req6.setProductionOrderId(orderId);
+        req6.setSupplierName("Test");
+        req6.setPlateNumber("ABC-111");
+        req6.setDeliveredHeads(1000);
+        req6.setNetLiveWeightKg(BigDecimal.valueOf(1700));
+        req6.setNumberOfHarvesters(-2);
+        assertThrows(IllegalArgumentException.class, () -> receivingService.createReceipt(req6, request));
+
+        // Negative small/unhanged heads
+        LiveChickenReceiptCreateRequest req7 = new LiveChickenReceiptCreateRequest();
+        req7.setProductionOrderId(orderId);
+        req7.setSupplierName("Test");
+        req7.setPlateNumber("ABC-111");
+        req7.setDeliveredHeads(1000);
+        req7.setNetLiveWeightKg(BigDecimal.valueOf(1700));
+        req7.setSmallUnhangedHeads(-1);
+        assertThrows(IllegalArgumentException.class, () -> receivingService.createReceipt(req7, request));
+
+        // Negative DOA weight
+        LiveChickenReceiptCreateRequest req8 = new LiveChickenReceiptCreateRequest();
+        req8.setProductionOrderId(orderId);
+        req8.setSupplierName("Test");
+        req8.setPlateNumber("ABC-111");
+        req8.setDeliveredHeads(1000);
+        req8.setNetLiveWeightKg(BigDecimal.valueOf(1700));
+        req8.setDoaWeightKg(new BigDecimal("-0.50"));
+        assertThrows(IllegalArgumentException.class, () -> receivingService.createReceipt(req8, request));
+
+        // Negative DAA weight
+        LiveChickenReceiptCreateRequest req9 = new LiveChickenReceiptCreateRequest();
+        req9.setProductionOrderId(orderId);
+        req9.setSupplierName("Test");
+        req9.setPlateNumber("ABC-111");
+        req9.setDeliveredHeads(1000);
+        req9.setNetLiveWeightKg(BigDecimal.valueOf(1700));
+        req9.setDaaWeightKg(new BigDecimal("-1.00"));
+        assertThrows(IllegalArgumentException.class, () -> receivingService.createReceipt(req9, request));
+
+        // Negative small/unhanged weight
+        LiveChickenReceiptCreateRequest req10 = new LiveChickenReceiptCreateRequest();
+        req10.setProductionOrderId(orderId);
+        req10.setSupplierName("Test");
+        req10.setPlateNumber("ABC-111");
+        req10.setDeliveredHeads(1000);
+        req10.setNetLiveWeightKg(BigDecimal.valueOf(1700));
+        req10.setSmallUnhangedWeightKg(new BigDecimal("-2.25"));
+        assertThrows(IllegalArgumentException.class, () -> receivingService.createReceipt(req10, request));
+
+        // Negative birds per coop
+        LiveChickenReceiptCreateRequest req11 = new LiveChickenReceiptCreateRequest();
+        req11.setProductionOrderId(orderId);
+        req11.setSupplierName("Test");
+        req11.setPlateNumber("ABC-111");
+        req11.setDeliveredHeads(1000);
+        req11.setNetLiveWeightKg(BigDecimal.valueOf(1700));
+        req11.setBirdsPerCoop(-5);
+        assertThrows(IllegalArgumentException.class, () -> receivingService.createReceipt(req11, request));
     }
 
     @Test
@@ -298,18 +402,54 @@ class LiveChickenReceivingServiceTest {
         });
 
         LiveChickenReceiptUpdateRequest updateReq = new LiveChickenReceiptUpdateRequest();
+        updateReq.setBirdsPerCoop(12);
+        updateReq.setTripNumber("TRIP-02");
+        updateReq.setHeadsWithdrawnFromBroiler(5050);
+        updateReq.setBroilerAddress("Brgy. Gaya-Gaya, San Jose del Monte, Bulacan");
+        updateReq.setFeedsWithdrawalTime(LocalDateTime.of(2026, 11, 25, 19, 0));
+        updateReq.setBaviDepartureTime(LocalDateTime.of(2026, 11, 25, 22, 30));
+        updateReq.setFarmArrivalTime(LocalDateTime.of(2026, 11, 25, 23, 45));
+        updateReq.setLoadingStartTime(LocalDateTime.of(2026, 11, 26, 0, 15));
+        updateReq.setLoadingEndTime(LocalDateTime.of(2026, 11, 26, 2, 0));
+        updateReq.setFarmDepartureTime(LocalDateTime.of(2026, 11, 26, 2, 20));
+        updateReq.setBaviArrivalTime(LocalDateTime.of(2026, 11, 26, 4, 0));
+        updateReq.setWeighingTime(LocalDateTime.of(2026, 11, 26, 4, 30));
+        updateReq.setHangingTime(LocalDateTime.of(2026, 11, 26, 5, 15));
+        updateReq.setNumberOfHarvesters(14);
         updateReq.setDeliveredHeads(5000);
         updateReq.setActualDoa(15);
+        updateReq.setDoaWeightKg(new BigDecimal("26.25"));
         updateReq.setActualDaa(10);
+        updateReq.setDaaWeightKg(new BigDecimal("17.10"));
+        updateReq.setSmallUnhangedHeads(6);
+        updateReq.setSmallUnhangedWeightKg(new BigDecimal("7.20"));
         updateReq.setNetLiveWeightKg(BigDecimal.valueOf(8500.00));
 
         LiveChickenReceiptResponse updated = receivingService.updateReceipt(receiptId, updateReq, request);
 
         assertNotNull(updated);
+        assertEquals(12, updated.getBirdsPerCoop());
+        assertEquals("TRIP-02", updated.getTripNumber());
+        assertEquals(5050, updated.getHeadsWithdrawnFromBroiler());
+        assertEquals("Brgy. Gaya-Gaya, San Jose del Monte, Bulacan", updated.getBroilerAddress());
+        assertEquals(LocalDateTime.of(2026, 11, 25, 19, 0), updated.getFeedsWithdrawalTime());
+        assertEquals(LocalDateTime.of(2026, 11, 25, 22, 30), updated.getBaviDepartureTime());
+        assertEquals(LocalDateTime.of(2026, 11, 25, 23, 45), updated.getFarmArrivalTime());
+        assertEquals(LocalDateTime.of(2026, 11, 26, 0, 15), updated.getLoadingStartTime());
+        assertEquals(LocalDateTime.of(2026, 11, 26, 2, 0), updated.getLoadingEndTime());
+        assertEquals(LocalDateTime.of(2026, 11, 26, 2, 20), updated.getFarmDepartureTime());
+        assertEquals(LocalDateTime.of(2026, 11, 26, 4, 0), updated.getBaviArrivalTime());
+        assertEquals(LocalDateTime.of(2026, 11, 26, 4, 30), updated.getWeighingTime());
+        assertEquals(LocalDateTime.of(2026, 11, 26, 5, 15), updated.getHangingTime());
+        assertEquals(14, updated.getNumberOfHarvesters());
         assertEquals(5000, updated.getDeliveredHeads());
         assertEquals(15, updated.getActualDoa());
+        assertEquals(new BigDecimal("26.25"), updated.getDoaWeightKg());
         assertEquals(4985, updated.getAcceptedHeads());
         assertEquals(10, updated.getActualDaa());
+        assertEquals(new BigDecimal("17.10"), updated.getDaaWeightKg());
+        assertEquals(6, updated.getSmallUnhangedHeads());
+        assertEquals(new BigDecimal("7.20"), updated.getSmallUnhangedWeightKg());
         assertEquals(4975, updated.getAvailableHeads());
         assertEquals(new BigDecimal("1.700"), updated.getAverageLiveWeightKg());
 
@@ -359,7 +499,11 @@ class LiveChickenReceivingServiceTest {
         t1.setPlateNumber("ABC-123");
         t1.setDeliveredHeads(5000);
         t1.setActualDoa(15);
+        t1.setDoaWeightKg(new BigDecimal("25.50"));
         t1.setActualDaa(12);
+        t1.setDaaWeightKg(new BigDecimal("20.40"));
+        t1.setSmallUnhangedHeads(8);
+        t1.setSmallUnhangedWeightKg(new BigDecimal("9.60"));
         t1.setNetLiveWeightKg(BigDecimal.valueOf(8500.00));
         t1.recalculateAllowances();
 
@@ -372,7 +516,11 @@ class LiveChickenReceivingServiceTest {
         t2.setPlateNumber("XYZ-789");
         t2.setDeliveredHeads(3000);
         t2.setActualDoa(25);
+        t2.setDoaWeightKg(new BigDecimal("42.50"));
         t2.setActualDaa(8);
+        t2.setDaaWeightKg(new BigDecimal("13.60"));
+        t2.setSmallUnhangedHeads(7);
+        t2.setSmallUnhangedWeightKg(new BigDecimal("8.40"));
         t2.setNetLiveWeightKg(BigDecimal.valueOf(5100.00));
         t2.recalculateAllowances();
 
@@ -387,13 +535,17 @@ class LiveChickenReceivingServiceTest {
         assertEquals(2, summary.getTotalTrucks());
         assertEquals(8000, summary.getTotalDeliveredHeads());
         assertEquals(40, summary.getTotalActualDoa());
+        assertEquals(new BigDecimal("68.00"), summary.getTotalDoaWeightKg());
         // 17 + 10 = 27
         assertEquals(27, summary.getTotalDoaAllowanceHeads());
         // Accepted: 4985 + 2975 = 7960
         assertEquals(7960, summary.getTotalAcceptedHeads());
         assertEquals(20, summary.getTotalActualDaa());
+        assertEquals(new BigDecimal("34.00"), summary.getTotalDaaWeightKg());
         // 16 + 10 = 26
         assertEquals(26, summary.getTotalDaaAllowanceHeads());
+        assertEquals(15, summary.getTotalSmallUnhangedHeads());
+        assertEquals(new BigDecimal("18.00"), summary.getTotalSmallUnhangedWeightKg());
         // Available: 4973 + 2967 = 7940
         assertEquals(7940, summary.getTotalAvailableHeads());
         // Weight: 8500 + 5100 = 13600.00 kg

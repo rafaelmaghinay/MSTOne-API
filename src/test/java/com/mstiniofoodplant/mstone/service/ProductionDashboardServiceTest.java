@@ -452,4 +452,42 @@ class ProductionDashboardServiceTest {
         assertNull(response.getSupervisorDashboard());
         assertNull(response.getExecutiveDashboard());
     }
+
+    @Test
+    @DisplayName("Line Leader and Supervisor dashboards skip hourly monitoring cleanly when disabled")
+    void dashboards_hourlyMonitoringDisabled_skipsHourlyCalls() {
+        dashboardService.setHourlyMonitoringEnabled(false);
+
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(currentUserResolver.resolveCurrentEmployee(request)).thenReturn(lineLeader);
+        when(orderRepository.findByProductionDate(refDate)).thenReturn(Collections.singletonList(activeOrder));
+        when(orderRepository.findByStatus(ProductionOrderStatus.IN_PROGRESS)).thenReturn(Collections.singletonList(activeOrder));
+
+        ProductionOrderResponse orderResp = new ProductionOrderResponse();
+        orderResp.setId(orderId);
+        orderResp.setOrderNumber("PROD-2026-0001");
+        orderResp.setStatus(ProductionOrderStatus.IN_PROGRESS);
+        when(orderService.toResponse(activeOrder)).thenReturn(orderResp);
+        when(qaService.resolveDailyProcessedHeads(activeOrder)).thenReturn(9000);
+        when(receivingService.getReceivingSummaryByOrderId(orderId, request)).thenReturn(new LiveChickenReceivingSummaryResponse());
+        when(downtimeService.getOrderDowntimeSummary(orderId, request)).thenReturn(new OrderDowntimeSummaryResponse());
+        when(outputRepository.findByProductionOrderId(orderId)).thenReturn(Optional.empty());
+        when(reviewRepository.findByProductionOrderIdOrderByReviewedAtDesc(orderId)).thenReturn(Collections.emptyList());
+
+        LineLeaderDashboardResponse ll = dashboardService.getLineLeaderDashboard(refDate, null, request);
+        assertNull(ll.getHourlyMonitoring());
+        assertEquals(0, ll.getMissingHourlyEntriesCount());
+
+        when(validationService.getPendingValidationOrders(request)).thenReturn(Collections.emptyList());
+        when(receiptRepository.findByProductionOrderIdOrderByArrivalTimeAsc(orderId)).thenReturn(Collections.emptyList());
+        when(downtimeRepository.findByProductionOrderIdOrderByStartTimeAsc(orderId)).thenReturn(Collections.emptyList());
+        OrderQaSummaryResponse qaSummary = new OrderQaSummaryResponse();
+        qaSummary.setFcbExceeded(false);
+        qaSummary.setFccExceeded(false);
+        when(qaService.getOrderQaSummary(orderId, request)).thenReturn(qaSummary);
+
+        SupervisorDashboardResponse sup = dashboardService.getSupervisorDashboard(refDate, request);
+        assertEquals(0, sup.getTotalMissingHourlyIntervals());
+        assertTrue(sup.getMissingHourlyAlerts().isEmpty());
+    }
 }

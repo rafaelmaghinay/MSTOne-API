@@ -267,4 +267,54 @@ class ProductionOrderServiceTest {
         verify(reviewRepository).save(any(ProductionOrderReview.class));
         verify(auditLogRepository).save(any(ProductionAuditLog.class));
     }
+
+    @Test
+    @DisplayName("Submit and validate reject orders when processed or dressed heads include DOA or DAA birds")
+    void submitAndValidate_RejectsWhenDoaOrDaaProcessedOrDressed() {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        com.mstiniofoodplant.mstone.repository.LiveChickenReceiptRepository receiptRepository =
+                mock(com.mstiniofoodplant.mstone.repository.LiveChickenReceiptRepository.class);
+        com.mstiniofoodplant.mstone.repository.ProductionOutputRepository outputRepository =
+                mock(com.mstiniofoodplant.mstone.repository.ProductionOutputRepository.class);
+        orderService.setReceiptRepository(receiptRepository);
+        orderService.setOutputRepository(outputRepository);
+
+        UUID orderId = UUID.randomUUID();
+        ProductionOrder order = new ProductionOrder();
+        order.setId(orderId);
+        order.setOrderNumber("PROD-2026-0099");
+        order.setLineLeader(lineLeader);
+        order.setSupervisor(supervisor);
+        order.setStatus(ProductionOrderStatus.COMPLETED);
+        order.setActualHeadsProcessed(1980);
+
+        // Delivered 2000, DOA 20, DAA 10 => available = 1970 (1980 includes 10 DOA/DAA birds)
+        com.mstiniofoodplant.mstone.model.LiveChickenReceipt receipt = new com.mstiniofoodplant.mstone.model.LiveChickenReceipt();
+        receipt.setDeliveredHeads(2000);
+        receipt.setActualDoa(20);
+        receipt.setActualDaa(10);
+        receipt.recalculateAllowances();
+
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+        when(receiptRepository.findByProductionOrderId(orderId)).thenReturn(Collections.singletonList(receipt));
+        when(outputRepository.findByProductionOrderId(orderId)).thenReturn(Optional.empty());
+
+        IllegalStateException submitEx = assertThrows(IllegalStateException.class,
+                () -> orderService.submitOrder(orderId, "Attempting to submit with DOA/DAA", request));
+        assertTrue(submitEx.getMessage().contains("DOA (20) and DAA (10) birds must not be processed or dressed"));
+
+        // Also verify validateOrder blocks if dressed output exceeds available even when order actuals <= available
+        order.setStatus(ProductionOrderStatus.PENDING_VALIDATION);
+        order.setActualHeadsProcessed(1970);
+        com.mstiniofoodplant.mstone.model.ProductionOutput output = new com.mstiniofoodplant.mstone.model.ProductionOutput();
+        output.setHeadsProcessed(1970);
+        output.setRegularWholeHeads(1975); // Dressed exceeds available (1970)
+        when(outputRepository.findByProductionOrderId(orderId)).thenReturn(Optional.of(output));
+        when(currentUserResolver.isSuperUser(request)).thenReturn(false);
+        when(currentUserResolver.resolveCurrentEmployee(request)).thenReturn(supervisor);
+
+        IllegalStateException validateEx = assertThrows(IllegalStateException.class,
+                () -> orderService.validateOrder(orderId, "Attempting to validate dressed DOA/DAA", request));
+        assertTrue(validateEx.getMessage().contains("DOA (20) and DAA (10) birds must not be processed or dressed"));
+    }
 }

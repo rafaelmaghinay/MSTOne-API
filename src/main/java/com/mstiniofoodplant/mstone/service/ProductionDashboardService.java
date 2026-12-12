@@ -35,6 +35,7 @@ import com.mstiniofoodplant.mstone.repository.ProductionOrderReviewRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionOutputRepository;
 import com.mstiniofoodplant.mstone.security.CurrentUserResolver;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -84,6 +85,7 @@ public class ProductionDashboardService {
     private final ProductionOutputService outputService;
     private final ProductionValidationService validationService;
     private final CurrentUserResolver currentUserResolver;
+    private boolean hourlyMonitoringEnabled = true;
 
     public ProductionDashboardService(
             ProductionOrderRepository orderRepository,
@@ -112,6 +114,11 @@ public class ProductionDashboardService {
         this.outputService = outputService;
         this.validationService = validationService;
         this.currentUserResolver = currentUserResolver;
+    }
+
+    @Value("${app.features.hourly-monitoring.enabled:false}")
+    public void setHourlyMonitoringEnabled(boolean hourlyMonitoringEnabled) {
+        this.hourlyMonitoringEnabled = hourlyMonitoringEnabled;
     }
 
     /**
@@ -219,13 +226,18 @@ public class ProductionDashboardService {
         response.setReceivingSummary(receivingSummary);
 
         // Hourly monitoring & missing entries
-        OrderHourlyMonitoringResponse hourlyMonitoring =
-                hourlyLogService.getOrderHourlyMonitoring(activeId, httpRequest);
-        response.setHourlyMonitoring(hourlyMonitoring);
-        int missingCount = (hourlyMonitoring != null && hourlyMonitoring.getMissingIntervals() != null)
-                ? hourlyMonitoring.getMissingIntervals().size()
-                : 0;
-        response.setMissingHourlyEntriesCount(missingCount);
+        if (hourlyMonitoringEnabled) {
+            OrderHourlyMonitoringResponse hourlyMonitoring =
+                    hourlyLogService.getOrderHourlyMonitoring(activeId, httpRequest);
+            response.setHourlyMonitoring(hourlyMonitoring);
+            int missingCount = (hourlyMonitoring != null && hourlyMonitoring.getMissingIntervals() != null)
+                    ? hourlyMonitoring.getMissingIntervals().size()
+                    : 0;
+            response.setMissingHourlyEntriesCount(missingCount);
+        } else {
+            response.setHourlyMonitoring(null);
+            response.setMissingHourlyEntriesCount(0);
+        }
 
         // Downtime summary
         OrderDowntimeSummaryResponse downtimeSummary =
@@ -581,24 +593,26 @@ public class ProductionDashboardService {
         }
 
         // Missing hourly logs check across active & today's started orders
-        for (ProductionOrder order : monitoredOrderMap.values()) {
-            if (order.getStatus() == ProductionOrderStatus.DRAFT || order.getStatus() == ProductionOrderStatus.SCHEDULED) {
-                continue;
-            }
-            OrderHourlyMonitoringResponse monitoring = hourlyLogService.getOrderHourlyMonitoring(order.getId(), httpRequest);
-            if (monitoring != null && monitoring.getMissingIntervals() != null && !monitoring.getMissingIntervals().isEmpty()) {
-                int missingCount = monitoring.getMissingIntervals().size();
-                totalMissingIntervals += missingCount;
+        if (hourlyMonitoringEnabled) {
+            for (ProductionOrder order : monitoredOrderMap.values()) {
+                if (order.getStatus() == ProductionOrderStatus.DRAFT || order.getStatus() == ProductionOrderStatus.SCHEDULED) {
+                    continue;
+                }
+                OrderHourlyMonitoringResponse monitoring = hourlyLogService.getOrderHourlyMonitoring(order.getId(), httpRequest);
+                if (monitoring != null && monitoring.getMissingIntervals() != null && !monitoring.getMissingIntervals().isEmpty()) {
+                    int missingCount = monitoring.getMissingIntervals().size();
+                    totalMissingIntervals += missingCount;
 
-                OrderMissingHourlyDto missingDto = new OrderMissingHourlyDto();
-                missingDto.setProductionOrderId(order.getId());
-                missingDto.setProductionOrderNumber(order.getOrderNumber());
-                missingDto.setProductionDate(order.getProductionDate());
-                missingDto.setStatus(order.getStatus());
-                missingDto.setLineLeaderName(formatEmployeeName(order.getLineLeader()));
-                missingDto.setMissingIntervalsCount(missingCount);
-                missingDto.setMissingIntervals(monitoring.getMissingIntervals());
-                missingHourlyAlerts.add(missingDto);
+                    OrderMissingHourlyDto missingDto = new OrderMissingHourlyDto();
+                    missingDto.setProductionOrderId(order.getId());
+                    missingDto.setProductionOrderNumber(order.getOrderNumber());
+                    missingDto.setProductionDate(order.getProductionDate());
+                    missingDto.setStatus(order.getStatus());
+                    missingDto.setLineLeaderName(formatEmployeeName(order.getLineLeader()));
+                    missingDto.setMissingIntervalsCount(missingCount);
+                    missingDto.setMissingIntervals(monitoring.getMissingIntervals());
+                    missingHourlyAlerts.add(missingDto);
+                }
             }
         }
 

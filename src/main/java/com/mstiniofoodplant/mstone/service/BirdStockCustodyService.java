@@ -44,6 +44,7 @@ import com.mstiniofoodplant.mstone.model.BirdStockRelease;
 import com.mstiniofoodplant.mstone.model.BirdStockReleaseDetail;
 import com.mstiniofoodplant.mstone.model.BirdStockTransfer;
 import com.mstiniofoodplant.mstone.model.Employees;
+import com.mstiniofoodplant.mstone.model.LiveChickenReceipt;
 import com.mstiniofoodplant.mstone.model.ProductionOrder;
 import com.mstiniofoodplant.mstone.model.ProductionOutput;
 import com.mstiniofoodplant.mstone.repository.BirdStockAdjustmentRepository;
@@ -56,6 +57,7 @@ import com.mstiniofoodplant.mstone.repository.BirdStockReceiptRepository;
 import com.mstiniofoodplant.mstone.repository.BirdStockReleaseRepository;
 import com.mstiniofoodplant.mstone.repository.BirdStockTransferRepository;
 import com.mstiniofoodplant.mstone.repository.FcaAllocationRepository;
+import com.mstiniofoodplant.mstone.repository.LiveChickenReceiptRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionOrderRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionOutputRepository;
 import com.mstiniofoodplant.mstone.security.CurrentUserResolver;
@@ -100,6 +102,7 @@ public class BirdStockCustodyService {
     private final NotificationService notificationService;
     private final CurrentUserResolver currentUserResolver;
     private FcaAllocationRepository fcaAllocationRepository;
+    private LiveChickenReceiptRepository liveChickenReceiptRepository;
 
     public BirdStockCustodyService(
             BirdStockProductRepository productRepository,
@@ -133,6 +136,11 @@ public class BirdStockCustodyService {
     @Autowired(required = false)
     public void setFcaAllocationRepository(FcaAllocationRepository fcaAllocationRepository) {
         this.fcaAllocationRepository = fcaAllocationRepository;
+    }
+
+    @Autowired(required = false)
+    public void setLiveChickenReceiptRepository(LiveChickenReceiptRepository liveChickenReceiptRepository) {
+        this.liveChickenReceiptRepository = liveChickenReceiptRepository;
     }
 
     // =========================================================================
@@ -370,6 +378,13 @@ public class BirdStockCustodyService {
         ProductionOutput output = productionOutputRepository.findByProductionOrderId(order.getId())
                 .orElseThrow(() -> new IllegalStateException("Production order " + order.getOrderNumber() + " has no recorded daily production output."));
 
+        int outputDressedAndClassified = safeInt(output.getRegularWholeHeads())
+                + safeInt(output.getFcbHeads())
+                + safeInt(output.getFccHeads())
+                + safeInt(output.getFullyCondemnedHeads());
+        int totalHandoverOrProcessed = Math.max(safeInt(output.getHeadsProcessed()), outputDressedAndClassified);
+        validateDressedHeadsExcludeDoaAndDaa(order.getId(), totalHandoverOrProcessed, true);
+
         BirdStockLocation destLocation = locationRepository.findById(req.getDestinationLocationId())
                 .orElseThrow(() -> new NoSuchElementException("Destination storage location not found: " + req.getDestinationLocationId()));
 
@@ -563,6 +578,25 @@ public class BirdStockCustodyService {
                 if (line.getDetailId() != null) byDetailId.put(line.getDetailId(), line);
                 if (line.getProductId() != null) byProductId.put(line.getProductId(), line);
             }
+        }
+
+        if (receipt.getReceiptType() == BirdStockReceiptType.PRODUCTION_HANDOVER && receipt.getProductionOrder() != null) {
+            int totalConfirmedDressedHeads = 0;
+            for (BirdStockReceiptDetail detail : receipt.getDetails()) {
+                BirdStockReceiptConfirmRequest.ConfirmedLine override = detail.getId() != null
+                        ? byDetailId.get(detail.getId())
+                        : null;
+                if (override == null && detail.getProduct() != null) {
+                    override = byProductId.get(detail.getProduct().getId());
+                }
+                int actualHeads = (override != null && override.getReceivedHeads() != null)
+                        ? override.getReceivedHeads()
+                        : safeInt(detail.getExpectedHeads());
+                if (actualHeads > 0) {
+                    totalConfirmedDressedHeads += actualHeads;
+                }
+            }
+            validateDressedHeadsExcludeDoaAndDaa(receipt.getProductionOrder().getId(), totalConfirmedDressedHeads, false);
         }
 
         boolean hasDiscrepancy = false;
@@ -1909,5 +1943,44 @@ public class BirdStockCustodyService {
         r.setApprovalComments(a.getApprovalComments());
         r.setReasonDetails(a.getReasonDetails());
         return r;
+    }
+
+    private void validateDressedHeadsExcludeDoaAndDaa(UUID productionOrderId, int dressedOrProcessedHeads, boolean throwIllegalState) {
+        if (productionOrderId == null || dressedOrProcessedHeads <= 0 || liveChickenReceiptRepository == null) {
+            return;
+        }
+        List<LiveChickenReceipt> receipts = liveChickenReceiptRepository.findByProductionOrderId(productionOrderId);
+        if (receipts == null || receipts.isEmpty()) {
+            return;
+        }
+
+        int totalDelivered = 0;
+        int totalDoa = 0;
+        int totalDaa = 0;
+        int totalAvailable = 0;
+        for (LiveChickenReceipt r : receipts) {
+            int delivered = safeInt(r.getDeliveredHeads());
+            int doa = safeInt(r.getActualDoa());
+            int daa = safeInt(r.getActualDaa());
+            int computedAvailable = Math.max(0, delivered - doa - daa);
+            int available = r.getAvailableHeads() != null
+                    ? Math.min(r.getAvailableHeads(), computedAvailable)
+                    : computedAvailable;
+            totalDelivered += delivered;
+            totalDoa += doa;
+            totalDaa += daa;
+            totalAvailable += available;
+        }
+
+        if (dressedOrProcessedHeads > totalAvailable) {
+            String msg = "Dressed/processed heads (" + dressedOrProcessedHeads +
+                    ") cannot exceed available live birds for processing (" + totalAvailable +
+                    " out of " + totalDelivered + " delivered). DOA (" + totalDoa +
+                    ") and DAA (" + totalDaa + ") birds must not be processed or dressed.";
+            if (throwIllegalState) {
+                throw new IllegalStateException(msg);
+            }
+            throw new IllegalArgumentException(msg);
+        }
     }
 }

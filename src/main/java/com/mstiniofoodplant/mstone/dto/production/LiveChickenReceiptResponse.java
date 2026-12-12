@@ -22,24 +22,54 @@ public class LiveChickenReceiptResponse {
     private String helper1;
     private String helper2;
     private Integer totalCoops;
+    private Integer birdsPerCoop;
     private Integer broilerAge;
-    private String building;
+    private String tripNumber;
+    private Integer headsWithdrawnFromBroiler;
+    private String broilerAddress;
     private String penNumber;
     private String sex;
 
     @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+    private LocalDateTime feedsWithdrawalTime;
+
+    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+    private LocalDateTime baviDepartureTime;
+
+    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+    private LocalDateTime farmArrivalTime;
+
+    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+    private LocalDateTime loadingStartTime;
+
+    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+    private LocalDateTime loadingEndTime;
+
+    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+    private LocalDateTime farmDepartureTime;
+
+    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+    private LocalDateTime baviArrivalTime;
+
+    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+    private LocalDateTime weighingTime;
+
+    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+    private LocalDateTime hangingTime;
+
+    private Integer numberOfHarvesters;
+
+    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime arrivalTime;
-
-    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
-    private LocalDateTime unloadingStart;
-
-    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
-    private LocalDateTime unloadingEnd;
 
     private Integer deliveredHeads;
     private Integer actualDoa;
+    private BigDecimal doaWeightKg;
     private Integer acceptedHeads;
     private Integer actualDaa;
+    private BigDecimal daaWeightKg;
+    private Integer smallUnhangedHeads;
+    private BigDecimal smallUnhangedWeightKg;
     private Integer availableHeads;
 
     private BigDecimal netLiveWeightKg;
@@ -172,6 +202,14 @@ public class LiveChickenReceiptResponse {
         this.totalCoops = totalCoops;
     }
 
+    public Integer getBirdsPerCoop() {
+        return birdsPerCoop;
+    }
+
+    public void setBirdsPerCoop(Integer birdsPerCoop) {
+        this.birdsPerCoop = birdsPerCoop;
+    }
+
     public Integer getBroilerAge() {
         return broilerAge;
     }
@@ -180,12 +218,28 @@ public class LiveChickenReceiptResponse {
         this.broilerAge = broilerAge;
     }
 
-    public String getBuilding() {
-        return building;
+    public String getTripNumber() {
+        return tripNumber;
     }
 
-    public void setBuilding(String building) {
-        this.building = building;
+    public void setTripNumber(String tripNumber) {
+        this.tripNumber = tripNumber;
+    }
+
+    public Integer getHeadsWithdrawnFromBroiler() {
+        return headsWithdrawnFromBroiler;
+    }
+
+    public void setHeadsWithdrawnFromBroiler(Integer headsWithdrawnFromBroiler) {
+        this.headsWithdrawnFromBroiler = headsWithdrawnFromBroiler;
+    }
+
+    public String getBroilerAddress() {
+        return broilerAddress;
+    }
+
+    public void setBroilerAddress(String broilerAddress) {
+        this.broilerAddress = broilerAddress;
     }
 
     public String getPenNumber() {
@@ -204,28 +258,92 @@ public class LiveChickenReceiptResponse {
         this.sex = sex;
     }
 
+    public LocalDateTime getFeedsWithdrawalTime() {
+        return feedsWithdrawalTime;
+    }
+
+    public void setFeedsWithdrawalTime(LocalDateTime feedsWithdrawalTime) {
+        this.feedsWithdrawalTime = feedsWithdrawalTime;
+    }
+
+    public LocalDateTime getBaviDepartureTime() {
+        return baviDepartureTime;
+    }
+
+    public void setBaviDepartureTime(LocalDateTime baviDepartureTime) {
+        this.baviDepartureTime = baviDepartureTime;
+    }
+
+    public LocalDateTime getFarmArrivalTime() {
+        return farmArrivalTime;
+    }
+
+    public void setFarmArrivalTime(LocalDateTime farmArrivalTime) {
+        this.farmArrivalTime = farmArrivalTime;
+    }
+
+    public LocalDateTime getLoadingStartTime() {
+        return loadingStartTime;
+    }
+
+    public void setLoadingStartTime(LocalDateTime loadingStartTime) {
+        this.loadingStartTime = loadingStartTime;
+    }
+
+    public LocalDateTime getLoadingEndTime() {
+        return loadingEndTime;
+    }
+
+    public void setLoadingEndTime(LocalDateTime loadingEndTime) {
+        this.loadingEndTime = loadingEndTime;
+    }
+
+    public LocalDateTime getFarmDepartureTime() {
+        return farmDepartureTime;
+    }
+
+    public void setFarmDepartureTime(LocalDateTime farmDepartureTime) {
+        this.farmDepartureTime = farmDepartureTime;
+    }
+
+    public LocalDateTime getBaviArrivalTime() {
+        return baviArrivalTime;
+    }
+
+    public void setBaviArrivalTime(LocalDateTime baviArrivalTime) {
+        this.baviArrivalTime = baviArrivalTime;
+    }
+
+    public LocalDateTime getWeighingTime() {
+        return weighingTime;
+    }
+
+    public void setWeighingTime(LocalDateTime weighingTime) {
+        this.weighingTime = weighingTime;
+    }
+
+    public LocalDateTime getHangingTime() {
+        return hangingTime;
+    }
+
+    public void setHangingTime(LocalDateTime hangingTime) {
+        this.hangingTime = hangingTime;
+    }
+
+    public Integer getNumberOfHarvesters() {
+        return numberOfHarvesters;
+    }
+
+    public void setNumberOfHarvesters(Integer numberOfHarvesters) {
+        this.numberOfHarvesters = numberOfHarvesters;
+    }
+
     public LocalDateTime getArrivalTime() {
         return arrivalTime;
     }
 
     public void setArrivalTime(LocalDateTime arrivalTime) {
         this.arrivalTime = arrivalTime;
-    }
-
-    public LocalDateTime getUnloadingStart() {
-        return unloadingStart;
-    }
-
-    public void setUnloadingStart(LocalDateTime unloadingStart) {
-        this.unloadingStart = unloadingStart;
-    }
-
-    public LocalDateTime getUnloadingEnd() {
-        return unloadingEnd;
-    }
-
-    public void setUnloadingEnd(LocalDateTime unloadingEnd) {
-        this.unloadingEnd = unloadingEnd;
     }
 
     public Integer getDeliveredHeads() {
@@ -244,6 +362,14 @@ public class LiveChickenReceiptResponse {
         this.actualDoa = actualDoa;
     }
 
+    public BigDecimal getDoaWeightKg() {
+        return doaWeightKg;
+    }
+
+    public void setDoaWeightKg(BigDecimal doaWeightKg) {
+        this.doaWeightKg = doaWeightKg;
+    }
+
     public Integer getAcceptedHeads() {
         return acceptedHeads;
     }
@@ -258,6 +384,30 @@ public class LiveChickenReceiptResponse {
 
     public void setActualDaa(Integer actualDaa) {
         this.actualDaa = actualDaa;
+    }
+
+    public BigDecimal getDaaWeightKg() {
+        return daaWeightKg;
+    }
+
+    public void setDaaWeightKg(BigDecimal daaWeightKg) {
+        this.daaWeightKg = daaWeightKg;
+    }
+
+    public Integer getSmallUnhangedHeads() {
+        return smallUnhangedHeads;
+    }
+
+    public void setSmallUnhangedHeads(Integer smallUnhangedHeads) {
+        this.smallUnhangedHeads = smallUnhangedHeads;
+    }
+
+    public BigDecimal getSmallUnhangedWeightKg() {
+        return smallUnhangedWeightKg;
+    }
+
+    public void setSmallUnhangedWeightKg(BigDecimal smallUnhangedWeightKg) {
+        this.smallUnhangedWeightKg = smallUnhangedWeightKg;
     }
 
     public Integer getAvailableHeads() {

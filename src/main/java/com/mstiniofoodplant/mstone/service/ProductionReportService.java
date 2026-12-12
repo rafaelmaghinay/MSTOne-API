@@ -230,8 +230,12 @@ public class ProductionReportService {
 
         int totalDelivered = 0;
         int totalDoa = 0;
+        BigDecimal totalDoaWeight = BigDecimal.ZERO;
         int totalAccepted = 0;
         int totalDaa = 0;
+        BigDecimal totalDaaWeight = BigDecimal.ZERO;
+        int totalSmallUnhanged = 0;
+        BigDecimal totalSmallUnhangedWeight = BigDecimal.ZERO;
         int totalAvailable = 0;
         BigDecimal totalWeight = BigDecimal.ZERO;
 
@@ -246,8 +250,12 @@ public class ProductionReportService {
                 }
                 int delivered = safeInt(r.getDeliveredHeads());
                 int doa = safeInt(r.getActualDoa());
+                BigDecimal doaWt = safeBigDecimal(r.getDoaWeightKg());
                 int accepted = safeInt(r.getAcceptedHeads());
                 int daa = safeInt(r.getActualDaa());
+                BigDecimal daaWt = safeBigDecimal(r.getDaaWeightKg());
+                int smallUnhanged = safeInt(r.getSmallUnhangedHeads());
+                BigDecimal smallUnhangedWt = safeBigDecimal(r.getSmallUnhangedWeightKg());
                 int available = safeInt(r.getAvailableHeads());
                 BigDecimal netWt = safeBigDecimal(r.getNetLiveWeightKg());
 
@@ -260,18 +268,34 @@ public class ProductionReportService {
                 row.setOrderStatus(order.getStatus());
                 row.setSupplierName(r.getSupplierName());
                 row.setFarmOrigin(r.getFarmOrigin());
+                row.setBroilerAddress(r.getBroilerAddress());
                 row.setPlateNumber(r.getPlateNumber());
+                row.setTripNumber(r.getTripNumber());
+                row.setHeadsWithdrawnFromBroiler(r.getHeadsWithdrawnFromBroiler());
+                row.setBirdsPerCoop(r.getBirdsPerCoop());
+                row.setFeedsWithdrawalTime(r.getFeedsWithdrawalTime());
+                row.setBaviDepartureTime(r.getBaviDepartureTime());
+                row.setFarmArrivalTime(r.getFarmArrivalTime());
+                row.setLoadingStartTime(r.getLoadingStartTime());
+                row.setLoadingEndTime(r.getLoadingEndTime());
+                row.setFarmDepartureTime(r.getFarmDepartureTime());
+                row.setBaviArrivalTime(r.getBaviArrivalTime());
+                row.setWeighingTime(r.getWeighingTime());
+                row.setHangingTime(r.getHangingTime());
+                row.setNumberOfHarvesters(r.getNumberOfHarvesters());
                 row.setArrivalTime(r.getArrivalTime());
-                row.setUnloadingStart(r.getUnloadingStart());
-                row.setUnloadingEnd(r.getUnloadingEnd());
                 row.setDeliveredHeads(delivered);
                 row.setActualDoa(doa);
+                row.setDoaWeightKg(doaWt.setScale(2, RoundingMode.HALF_UP));
                 row.setDoaAllowanceHeads(safeInt(r.getDoaAllowanceHeads()));
                 row.setDoaExceeded(Boolean.TRUE.equals(r.getDoaExceeded()));
                 row.setAcceptedHeads(accepted);
                 row.setActualDaa(daa);
+                row.setDaaWeightKg(daaWt.setScale(2, RoundingMode.HALF_UP));
                 row.setDaaAllowanceHeads(safeInt(r.getDaaAllowanceHeads()));
                 row.setDaaExceeded(Boolean.TRUE.equals(r.getDaaExceeded()));
+                row.setSmallUnhangedHeads(smallUnhanged);
+                row.setSmallUnhangedWeightKg(smallUnhangedWt.setScale(2, RoundingMode.HALF_UP));
                 row.setAvailableHeads(available);
                 row.setNetLiveWeightKg(netWt.setScale(2, RoundingMode.HALF_UP));
                 row.setAverageLiveWeightKg(r.getAverageLiveWeightKg() != null
@@ -282,8 +306,12 @@ public class ProductionReportService {
 
                 totalDelivered += delivered;
                 totalDoa += doa;
+                totalDoaWeight = totalDoaWeight.add(doaWt);
                 totalAccepted += accepted;
                 totalDaa += daa;
+                totalDaaWeight = totalDaaWeight.add(daaWt);
+                totalSmallUnhanged += smallUnhanged;
+                totalSmallUnhangedWeight = totalSmallUnhangedWeight.add(smallUnhangedWt);
                 totalAvailable += available;
                 totalWeight = totalWeight.add(netWt);
             }
@@ -292,8 +320,12 @@ public class ProductionReportService {
         report.setTotalTrucks(rows.size());
         report.setTotalDeliveredHeads(totalDelivered);
         report.setTotalActualDoa(totalDoa);
+        report.setTotalDoaWeightKg(totalDoaWeight.setScale(2, RoundingMode.HALF_UP));
         report.setTotalAcceptedHeads(totalAccepted);
         report.setTotalActualDaa(totalDaa);
+        report.setTotalDaaWeightKg(totalDaaWeight.setScale(2, RoundingMode.HALF_UP));
+        report.setTotalSmallUnhangedHeads(totalSmallUnhanged);
+        report.setTotalSmallUnhangedWeightKg(totalSmallUnhangedWeight.setScale(2, RoundingMode.HALF_UP));
         report.setTotalAvailableHeads(totalAvailable);
         report.setTotalNetLiveWeightKg(totalWeight.setScale(2, RoundingMode.HALF_UP));
         report.setAverageLiveWeightKg(calculateAverageWeight(totalWeight, totalDelivered));

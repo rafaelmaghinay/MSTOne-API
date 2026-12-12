@@ -508,4 +508,79 @@ class BirdStockCustodyServiceTest {
             assertEquals("Stock Adjustments", wb.getSheetName(2));
         }
     }
+
+    @Test
+    @DisplayName("Dressed chicken custody handover and confirmation reject DOA and DAA birds")
+    void productionHandoverAndConfirm_rejectsDoaAndDaaDressedBirds() {
+        HttpServletRequest req = mock(HttpServletRequest.class);
+        com.mstiniofoodplant.mstone.repository.LiveChickenReceiptRepository liveReceiptRepo =
+                mock(com.mstiniofoodplant.mstone.repository.LiveChickenReceiptRepository.class);
+        custodyService.setLiveChickenReceiptRepository(liveReceiptRepo);
+
+        UUID orderId = UUID.randomUUID();
+        ProductionOrder order = new ProductionOrder();
+        order.setId(orderId);
+        order.setOrderNumber("PROD-2026-0888");
+        order.setStatus(ProductionOrderStatus.VALIDATED);
+
+        // Delivered 1000, DOA 15, DAA 10 => available = 975
+        com.mstiniofoodplant.mstone.model.LiveChickenReceipt liveReceipt =
+                new com.mstiniofoodplant.mstone.model.LiveChickenReceipt();
+        liveReceipt.setDeliveredHeads(1000);
+        liveReceipt.setActualDoa(15);
+        liveReceipt.setActualDaa(10);
+        liveReceipt.recalculateAllowances();
+
+        when(liveReceiptRepo.findByProductionOrderId(orderId)).thenReturn(Collections.singletonList(liveReceipt));
+
+        // 1. initiateProductionHandover rejects when output dressed heads (985) > available (975)
+        ProductionOutput output = new ProductionOutput();
+        output.setProductionOrder(order);
+        output.setHeadsProcessed(975);
+        output.setRegularWholeHeads(985);
+        output.setRegularWholeWeightKg(new BigDecimal("1477.500"));
+
+        when(productionOrderRepository.findById(orderId)).thenReturn(Optional.of(order));
+        when(receiptRepository.existsByProductionOrderIdAndStatusIn(eq(orderId), any())).thenReturn(false);
+        when(productionOutputRepository.findByProductionOrderId(orderId)).thenReturn(Optional.of(output));
+
+        ProductionHandoverInitiateRequest initReq = new ProductionHandoverInitiateRequest();
+        initReq.setProductionOrderId(orderId);
+        initReq.setDestinationLocationId(chiller1.getId());
+
+        IllegalStateException initEx = assertThrows(IllegalStateException.class,
+                () -> custodyService.initiateProductionHandover(initReq, req));
+        assertTrue(initEx.getMessage().contains("DOA (15) and DAA (10) birds must not be processed or dressed"));
+
+        // 2. confirmReceipt rejects if custodian tries to confirm dressed heads (980) > available (975)
+        UUID custodyReceiptId = UUID.randomUUID();
+        BirdStockReceipt pendingReceipt = new BirdStockReceipt();
+        pendingReceipt.setId(custodyReceiptId);
+        pendingReceipt.setReceiptNumber("BSR-2026-0001");
+        pendingReceipt.setReceiptType(BirdStockReceiptType.PRODUCTION_HANDOVER);
+        pendingReceipt.setStatus(BirdStockReceiptStatus.PENDING_CONFIRMATION);
+        pendingReceipt.setProductionOrder(order);
+
+        com.mstiniofoodplant.mstone.model.BirdStockReceiptDetail detail =
+                new com.mstiniofoodplant.mstone.model.BirdStockReceiptDetail();
+        detail.setId(UUID.randomUUID());
+        detail.setProduct(regWhole);
+        detail.setLocation(chiller1);
+        detail.setExpectedHeads(975);
+        detail.setExpectedWeightKg(new BigDecimal("1462.500"));
+        pendingReceipt.addDetail(detail);
+
+        when(receiptRepository.findById(custodyReceiptId)).thenReturn(Optional.of(pendingReceipt));
+
+        BirdStockReceiptConfirmRequest confirmReq = new BirdStockReceiptConfirmRequest();
+        BirdStockReceiptConfirmRequest.ConfirmedLine line = new BirdStockReceiptConfirmRequest.ConfirmedLine();
+        line.setDetailId(detail.getId());
+        line.setReceivedHeads(980); // exceeds available 975
+        line.setReceivedWeightKg(new BigDecimal("1470.000"));
+        confirmReq.setDetails(Collections.singletonList(line));
+
+        IllegalArgumentException confirmEx = assertThrows(IllegalArgumentException.class,
+                () -> custodyService.confirmReceipt(custodyReceiptId, confirmReq, req));
+        assertTrue(confirmEx.getMessage().contains("DOA (15) and DAA (10) birds must not be processed or dressed"));
+    }
 }

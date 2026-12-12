@@ -8,14 +8,18 @@ import com.mstiniofoodplant.mstone.dto.production.ProductionOrderUpdateRequest;
 import com.mstiniofoodplant.mstone.enums.ProductionOrderStatus;
 import com.mstiniofoodplant.mstone.enums.ProductionReviewAction;
 import com.mstiniofoodplant.mstone.model.Employees;
+import com.mstiniofoodplant.mstone.model.LiveChickenReceipt;
 import com.mstiniofoodplant.mstone.model.ProductionAuditLog;
 import com.mstiniofoodplant.mstone.model.ProductionOrder;
 import com.mstiniofoodplant.mstone.model.ProductionOrderReview;
+import com.mstiniofoodplant.mstone.model.ProductionOutput;
 import com.mstiniofoodplant.mstone.model.ProductionSchedule;
 import com.mstiniofoodplant.mstone.repository.EmployeesRepository;
+import com.mstiniofoodplant.mstone.repository.LiveChickenReceiptRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionAuditLogRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionOrderRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionOrderReviewRepository;
+import com.mstiniofoodplant.mstone.repository.ProductionOutputRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionScheduleRepository;
 import com.mstiniofoodplant.mstone.security.CurrentUserResolver;
 import jakarta.servlet.http.HttpServletRequest;
@@ -41,6 +45,8 @@ public class ProductionOrderService {
     private final EmployeesRepository employeesRepository;
     private final CurrentUserResolver currentUserResolver;
     private NotificationService notificationService;
+    private LiveChickenReceiptRepository receiptRepository;
+    private ProductionOutputRepository outputRepository;
 
     public ProductionOrderService(
             ProductionOrderRepository orderRepository,
@@ -60,6 +66,16 @@ public class ProductionOrderService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setNotificationService(NotificationService notificationService) {
         this.notificationService = notificationService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setReceiptRepository(LiveChickenReceiptRepository receiptRepository) {
+        this.receiptRepository = receiptRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setOutputRepository(ProductionOutputRepository outputRepository) {
+        this.outputRepository = outputRepository;
     }
 
     /**
@@ -256,6 +272,8 @@ public class ProductionOrderService {
             throw new IllegalStateException("Order is already " + order.getStatus());
         }
 
+        validateProcessedHeadsExcludeDoaAndDaa(order);
+
         order.setStatus(ProductionOrderStatus.PENDING_VALIDATION);
         order.setSubmittedAt(LocalDateTime.now());
         order.setSubmittedBy(currentEmployee);
@@ -352,6 +370,8 @@ public class ProductionOrderService {
                 throw new AccessDeniedException("Permission denied: A Line Leader cannot validate their own production order. A Production Supervisor must validate it.");
             }
         }
+
+        validateProcessedHeadsExcludeDoaAndDaa(order);
 
         order.setStatus(ProductionOrderStatus.VALIDATED);
         order.setValidatedAt(LocalDateTime.now());
@@ -509,6 +529,56 @@ public class ProductionOrderService {
         return reviewRepository.findByProductionOrderIdOrderByReviewedAtDesc(orderId).stream()
                 .map(this::toReviewResponse)
                 .collect(Collectors.toList());
+    }
+
+    private void validateProcessedHeadsExcludeDoaAndDaa(ProductionOrder order) {
+        if (order == null || order.getId() == null || receiptRepository == null) {
+            return;
+        }
+        List<LiveChickenReceipt> receipts = receiptRepository.findByProductionOrderId(order.getId());
+        if (receipts == null || receipts.isEmpty()) {
+            return;
+        }
+
+        int totalDelivered = 0;
+        int totalDoa = 0;
+        int totalDaa = 0;
+        int totalAvailable = 0;
+        for (LiveChickenReceipt r : receipts) {
+            int delivered = r.getDeliveredHeads() != null ? r.getDeliveredHeads() : 0;
+            int doa = r.getActualDoa() != null ? r.getActualDoa() : 0;
+            int daa = r.getActualDaa() != null ? r.getActualDaa() : 0;
+            int computedAvailable = Math.max(0, delivered - doa - daa);
+            int available = r.getAvailableHeads() != null
+                    ? Math.min(r.getAvailableHeads(), computedAvailable)
+                    : computedAvailable;
+            totalDelivered += delivered;
+            totalDoa += doa;
+            totalDaa += daa;
+            totalAvailable += available;
+        }
+
+        int orderProcessed = order.getActualHeadsProcessed() != null ? order.getActualHeadsProcessed() : 0;
+        int outputProcessed = 0;
+        int outputDressedAndClassified = 0;
+        if (outputRepository != null) {
+            ProductionOutput out = outputRepository.findByProductionOrderId(order.getId()).orElse(null);
+            if (out != null) {
+                outputProcessed = out.getHeadsProcessed() != null ? out.getHeadsProcessed() : 0;
+                outputDressedAndClassified = (out.getRegularWholeHeads() != null ? out.getRegularWholeHeads() : 0)
+                        + (out.getFcbHeads() != null ? out.getFcbHeads() : 0)
+                        + (out.getFccHeads() != null ? out.getFccHeads() : 0)
+                        + (out.getFullyCondemnedHeads() != null ? out.getFullyCondemnedHeads() : 0);
+            }
+        }
+
+        int processedOrDressedHeads = Math.max(orderProcessed, Math.max(outputProcessed, outputDressedAndClassified));
+        if (processedOrDressedHeads > totalAvailable) {
+            throw new IllegalStateException(
+                    "Cannot proceed: processed/dressed heads (" + processedOrDressedHeads + ") exceed available live birds for processing (" +
+                    totalAvailable + " out of " + totalDelivered + " delivered). DOA (" + totalDoa +
+                    ") and DAA (" + totalDaa + ") birds must not be processed or dressed.");
+        }
     }
 
     private String generateOrderNumber(int year) {

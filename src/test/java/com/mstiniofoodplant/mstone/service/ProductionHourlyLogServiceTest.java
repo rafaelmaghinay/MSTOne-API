@@ -7,11 +7,13 @@ import com.mstiniofoodplant.mstone.dto.production.OrderHourlyMonitoringResponse;
 import com.mstiniofoodplant.mstone.enums.HourlyLogStatus;
 import com.mstiniofoodplant.mstone.enums.ProductionOrderStatus;
 import com.mstiniofoodplant.mstone.model.Employees;
+import com.mstiniofoodplant.mstone.model.LiveChickenReceipt;
 import com.mstiniofoodplant.mstone.model.ProductionAuditLog;
 import com.mstiniofoodplant.mstone.model.ProductionHourlyLog;
 import com.mstiniofoodplant.mstone.model.ProductionOrder;
 import com.mstiniofoodplant.mstone.model.ProductionSchedule;
 import com.mstiniofoodplant.mstone.repository.EmployeesRepository;
+import com.mstiniofoodplant.mstone.repository.LiveChickenReceiptRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionAuditLogRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionHourlyLogRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionOrderRepository;
@@ -55,6 +57,9 @@ class ProductionHourlyLogServiceTest {
 
     @Mock
     private ProductionOrderRepository orderRepository;
+
+    @Mock
+    private LiveChickenReceiptRepository receiptRepository;
 
     @Mock
     private ProductionAuditLogRepository auditLogRepository;
@@ -389,5 +394,51 @@ class ProductionHourlyLogServiceTest {
         assertEquals("15:00 - 16:00", generated.get(8).getTimeSlotLabel());
 
         verify(auditLogRepository, times(1)).save(any(ProductionAuditLog.class));
+    }
+
+    @Test
+    @DisplayName("Create and update hourly logs reject processed heads that include DOA or DAA birds")
+    void createAndUpdateLog_RejectsDoaAndDaaHeads() {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(activeOrder));
+        when(hourlyLogRepository.findOverlappingLogs(eq(orderId), any(LocalTime.class), any(LocalTime.class), any()))
+                .thenReturn(Collections.emptyList());
+
+        // Delivered 2000, DOA 25, DAA 15 => available = 1960
+        LiveChickenReceipt receipt = new LiveChickenReceipt();
+        receipt.setDeliveredHeads(2000);
+        receipt.setActualDoa(25);
+        receipt.setActualDaa(15);
+        receipt.recalculateAllowances();
+        when(receiptRepository.findByProductionOrderId(orderId)).thenReturn(List.of(receipt));
+        when(hourlyLogRepository.sumActualHeadsByProductionOrderId(orderId)).thenReturn(1500);
+
+        // Create attempting to add 500 -> projected 2000 > available 1960
+        HourlyLogCreateRequest createReq = new HourlyLogCreateRequest();
+        createReq.setProductionOrderId(orderId);
+        createReq.setStartTime(LocalTime.of(9, 0));
+        createReq.setEndTime(LocalTime.of(10, 0));
+        createReq.setActualHeads(500);
+
+        IllegalArgumentException createEx = assertThrows(IllegalArgumentException.class,
+                () -> hourlyLogService.createLog(createReq, request));
+        assertTrue(createEx.getMessage().contains("DOA (25) and DAA (15) birds must not be processed or dressed"));
+
+        // Update existing log (previously 1000 of 1500) to 1500 -> projected 2000 > available 1960
+        UUID logId = UUID.randomUUID();
+        ProductionHourlyLog existing = new ProductionHourlyLog();
+        existing.setId(logId);
+        existing.setProductionOrder(activeOrder);
+        existing.setStartTime(LocalTime.of(7, 0));
+        existing.setEndTime(LocalTime.of(8, 0));
+        existing.setActualHeads(1000);
+        when(hourlyLogRepository.findById(logId)).thenReturn(Optional.of(existing));
+
+        HourlyLogUpdateRequest updateReq = new HourlyLogUpdateRequest();
+        updateReq.setActualHeads(1500);
+
+        IllegalArgumentException updateEx = assertThrows(IllegalArgumentException.class,
+                () -> hourlyLogService.updateLog(logId, updateReq, request));
+        assertTrue(updateEx.getMessage().contains("DOA (25) and DAA (15) birds must not be processed or dressed"));
     }
 }

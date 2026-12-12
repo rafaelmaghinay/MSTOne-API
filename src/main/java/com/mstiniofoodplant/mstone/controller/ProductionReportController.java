@@ -7,6 +7,7 @@ import com.mstiniofoodplant.mstone.enums.QaProductDisposition;
 import com.mstiniofoodplant.mstone.service.ProductionReportExcelService;
 import com.mstiniofoodplant.mstone.service.ProductionReportService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -19,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +37,7 @@ public class ProductionReportController {
 
     private final ProductionReportService reportService;
     private final ProductionReportExcelService excelService;
+    private boolean hourlyMonitoringEnabled = false;
 
     public ProductionReportController(
             ProductionReportService reportService,
@@ -44,22 +46,28 @@ public class ProductionReportController {
         this.excelService = excelService;
     }
 
+    @Value("${app.features.hourly-monitoring.enabled:false}")
+    public void setHourlyMonitoringEnabled(boolean hourlyMonitoringEnabled) {
+        this.hourlyMonitoringEnabled = hourlyMonitoringEnabled;
+    }
+
     /**
      * GET /api/production/reports/types - Lists all available production report definitions
      */
     @GetMapping("/types")
     public ResponseEntity<ApiResponse> getReportTypes() {
-        List<Map<String, String>> types = Arrays.asList(
-                reportType("daily-production", "Daily Production Report", "Daily production volume, target achievement, yields, and disposition breakdown"),
-                reportType("receiving", "Live Chicken Receiving Report", "Per-truck live chicken receipts, weights, and mortality counts"),
-                reportType("doa-daa", "DOA / DAA Mortality Report", "DOA and DAA rates and allowance variances per truck and supplier/farm"),
-                reportType("hourly-production", "Hourly Production Report", "Hourly processing performance against rated capacity targets"),
-                reportType("downtime", "Downtime Report", "Downtime incidents and duration breakdown by category"),
-                reportType("qa-defects", "QA Defect Report", "Defect frequency across master defect reasons and inspection log"),
-                reportType("fcb-fcc-allowance", "FCB / FCC Allowance Report", "Daily FCB and FCC counts compared against plant allowances"),
-                reportType("condemnation-recovery", "Condemnation & Recovery Report", "FCC recovered vs condemned weights, parts breakdown, and full condemnations"),
-                reportType("monthly-summary", "Monthly Production Summary", "Month-over-month consolidated production, yield, QA, and downtime analytics")
-        );
+        List<Map<String, String>> types = new ArrayList<>();
+        types.add(reportType("daily-production", "Daily Production Report", "Daily production volume, target achievement, yields, and disposition breakdown"));
+        types.add(reportType("receiving", "Live Chicken Receiving Report", "Per-truck live chicken receipts, weights, and mortality counts"));
+        types.add(reportType("doa-daa", "DOA / DAA Mortality Report", "DOA and DAA rates and allowance variances per truck and supplier/farm"));
+        if (hourlyMonitoringEnabled) {
+            types.add(reportType("hourly-production", "Hourly Production Report", "Hourly processing performance against rated capacity targets"));
+        }
+        types.add(reportType("downtime", "Downtime Report", "Downtime incidents and duration breakdown by category"));
+        types.add(reportType("qa-defects", "QA Defect Report", "Defect frequency across master defect reasons and inspection log"));
+        types.add(reportType("fcb-fcc-allowance", "FCB / FCC Allowance Report", "Daily FCB and FCC counts compared against plant allowances"));
+        types.add(reportType("condemnation-recovery", "Condemnation & Recovery Report", "FCC recovered vs condemned weights, parts breakdown, and full condemnations"));
+        types.add(reportType("monthly-summary", "Monthly Production Summary", "Month-over-month consolidated production, yield, QA, and downtime analytics"));
         return ResponseEntity.ok(new ApiResponse(true, "Production report types retrieved successfully", types));
     }
 
@@ -150,6 +158,10 @@ public class ProductionReportController {
             @RequestParam(required = false) UUID orderId,
             @RequestParam(required = false) ProductionOrderStatus status,
             HttpServletRequest httpRequest) {
+        if (!hourlyMonitoringEnabled) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(new ApiResponse(false, ProductionHourlyLogController.HOURLY_MONITORING_DISABLED_MESSAGE));
+        }
         ProductionReportFilter filter = buildFilter(startDate, endDate, null, orderId, null, null, status, null);
         return executeJson("Hourly production report generated successfully",
                 () -> reportService.getHourlyProductionReport(filter, httpRequest));
@@ -162,6 +174,10 @@ public class ProductionReportController {
             @RequestParam(required = false) UUID orderId,
             @RequestParam(required = false) ProductionOrderStatus status,
             HttpServletRequest httpRequest) {
+        if (!hourlyMonitoringEnabled) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(new ApiResponse(false, ProductionHourlyLogController.HOURLY_MONITORING_DISABLED_MESSAGE));
+        }
         ProductionReportFilter filter = buildFilter(startDate, endDate, null, orderId, null, null, status, null);
         return executeExcel("hourly_production_report", startDate, endDate,
                 () -> excelService.exportHourlyProductionReport(filter, httpRequest));

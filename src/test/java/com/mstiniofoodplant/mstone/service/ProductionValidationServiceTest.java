@@ -259,6 +259,59 @@ class ProductionValidationServiceTest {
         assertTrue(pkg.getChecklist().stream().anyMatch(c -> c.getCheckKey().equals("OUTPUT_RECORDED") && c.getStatus().equals("PASS")));
         assertTrue(pkg.getChecklist().stream().anyMatch(c -> c.getCheckKey().equals("HEAD_RECONCILIATION") && c.getStatus().equals("PASS")));
         assertTrue(pkg.getChecklist().stream().anyMatch(c -> c.getCheckKey().equals("FCB_ALLOWANCE") && c.getStatus().equals("PASS")));
+        assertTrue(pkg.getChecklist().stream().anyMatch(c -> c.getCheckKey().equals("RECEIVING_COMPARISON") && c.getStatus().equals("PASS")));
+    }
+
+    @Test
+    @DisplayName("Should block validation when processed or dressed heads include DOA or DAA birds")
+    void getValidationPackage_blockingIssue_doaOrDaaProcessedOrDressed() {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(pendingOrder));
+
+        // Delivered 12000, DOA 30, DAA 20 => available = 11950 (DOA/DAA must not be processed or dressed)
+        LiveChickenReceipt receipt = new LiveChickenReceipt();
+        receipt.setDeliveredHeads(12000);
+        receipt.setActualDoa(30);
+        receipt.setActualDaa(20);
+        receipt.recalculateAllowances();
+        when(receiptRepository.findByProductionOrderIdOrderByArrivalTimeAsc(orderId))
+                .thenReturn(Collections.singletonList(receipt));
+
+        ProductionHourlyLog log = new ProductionHourlyLog();
+        log.setActualHeads(12000);
+        log.setTargetHeads(12000);
+        when(hourlyLogRepository.findByProductionOrderIdOrderByStartTimeAsc(orderId))
+                .thenReturn(Collections.singletonList(log));
+        OrderHourlyMonitoringResponse monitoring = new OrderHourlyMonitoringResponse();
+        monitoring.setMissingIntervals(Collections.emptyList());
+        when(hourlyLogService.getOrderHourlyMonitoring(orderId, request)).thenReturn(monitoring);
+        when(downtimeRepository.findByProductionOrderIdOrderByStartTimeAsc(orderId)).thenReturn(Collections.emptyList());
+
+        OrderQaSummaryResponse qaSummary = new OrderQaSummaryResponse();
+        qaSummary.setFcbExceeded(false);
+        qaSummary.setFccExceeded(false);
+        when(qaService.getOrderQaSummary(orderId, request)).thenReturn(qaSummary);
+
+        ProductionOutput output = new ProductionOutput();
+        output.setOutputNumber("POUT-2026-0001");
+        output.setHeadsProcessed(12000);
+        output.setRegularWholeHeads(12000);
+        output.setDressedWeightKg(new BigDecimal("17760.000"));
+        output.setIsReconciled(true);
+        output.setReconciliationVarianceHeads(0);
+        when(outputRepository.findByProductionOrderId(orderId)).thenReturn(Optional.of(output));
+        when(reviewRepository.findByProductionOrderIdOrderByReviewedAtDesc(orderId)).thenReturn(Collections.emptyList());
+
+        ProductionValidationPackageResponse pkg = validationService.getValidationPackage(orderId, request);
+
+        assertNotNull(pkg);
+        assertFalse(pkg.getIsReadyForValidation());
+        assertEquals(1, pkg.getBlockingIssuesCount());
+        assertTrue(pkg.getChecklist().stream().anyMatch(c ->
+                c.getCheckKey().equals("RECEIVING_COMPARISON")
+                        && c.getStatus().equals("FAIL")
+                        && c.getSeverity().equals("CRITICAL")
+                        && c.getMessage().contains("DOA and DAA birds must not be processed or dressed")));
     }
 
     @Test
@@ -311,5 +364,50 @@ class ProductionValidationServiceTest {
         verify(orderService, times(1)).validateOrder(orderId, "Approved", request);
         verify(orderService, times(1)).closeOrder(orderId, "Closed", request);
         verify(orderService, times(1)).reopenOrder(orderId, "Reopening justified", request);
+    }
+
+    @Test
+    @DisplayName("Should skip hourly monitoring checks cleanly when hourly monitoring is disabled")
+    void getValidationPackage_hourlyMonitoringDisabled_skipsHourlyCheck() {
+        validationService.setHourlyMonitoringEnabled(false);
+
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(pendingOrder));
+        LiveChickenReceipt receipt = new LiveChickenReceipt();
+        receipt.setDeliveredHeads(12100);
+        receipt.setActualDoa(30);
+        receipt.setActualDaa(20);
+        receipt.recalculateAllowances();
+        when(receiptRepository.findByProductionOrderIdOrderByArrivalTimeAsc(orderId))
+                .thenReturn(Collections.singletonList(receipt));
+        when(downtimeRepository.findByProductionOrderIdOrderByStartTimeAsc(orderId)).thenReturn(Collections.emptyList());
+
+        OrderQaSummaryResponse qaSummary = new OrderQaSummaryResponse();
+        qaSummary.setFcbExceeded(false);
+        qaSummary.setFccExceeded(false);
+        when(qaService.getOrderQaSummary(orderId, request)).thenReturn(qaSummary);
+
+        ProductionOutput output = new ProductionOutput();
+        output.setOutputNumber("POUT-2026-0001");
+        output.setHeadsProcessed(12000);
+        output.setRegularWholeHeads(12000);
+        output.setDressedWeightKg(new BigDecimal("17760.000"));
+        output.setIsReconciled(true);
+        output.setReconciliationVarianceHeads(0);
+        when(outputRepository.findByProductionOrderId(orderId)).thenReturn(Optional.of(output));
+        when(reviewRepository.findByProductionOrderIdOrderByReviewedAtDesc(orderId)).thenReturn(Collections.emptyList());
+
+        ProductionValidationPackageResponse pkg = validationService.getValidationPackage(orderId, request);
+
+        assertNotNull(pkg);
+        assertTrue(pkg.getIsReadyForValidation());
+        assertEquals(0, pkg.getWarningsCount());
+        assertEquals(0, pkg.getMissingIntervalsCount());
+        assertTrue(pkg.getChecklist().stream().anyMatch(c ->
+                c.getCheckKey().equals("HOURLY_LOGS")
+                        && c.getStatus().equals("INFO")
+                        && c.getMessage().contains("currently under development")));
+        verify(hourlyLogRepository, times(0)).findByProductionOrderIdOrderByStartTimeAsc(any());
+        verify(hourlyLogService, times(0)).getOrderHourlyMonitoring(any(), any());
     }
 }

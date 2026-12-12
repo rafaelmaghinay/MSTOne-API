@@ -87,9 +87,14 @@ public class ProductionReportExcelService {
         meta.put("Overall DAA Rate (%)", report.getOverallDaaRatePercent() + "%");
 
         List<String> headers = Arrays.asList(
-                "Receiving No.", "Order No.", "Production Date", "Status", "Supplier", "Farm Origin",
-                "Plate No.", "Arrival Time", "Delivered Heads", "Actual DOA", "DOA Allowance", "DOA Exceeded",
-                "Accepted Heads", "Actual DAA", "DAA Allowance", "DAA Exceeded", "Available Heads",
+                "Receiving No.", "Order No.", "Production Date", "Status", "Trip No.", "Supplier",
+                "Farm Origin", "Broiler Address", "Plate No.", "Heads Withdrawn from Broiler", "Birds / Coop",
+                "Feeds Withdrawal Time", "BAVI Departure Time", "Farm Arrival Time",
+                "Loading Start Time", "Loading End Time", "Farm Departure Time", "BAVI Arrival Time",
+                "Weighing Time", "Hanging Time", "No. of Harvesters",
+                "Arrival Time", "Delivered Heads", "Actual DOA", "DOA Weight (kg)", "DOA Allowance", "DOA Exceeded",
+                "Accepted Heads", "Actual DAA", "DAA Weight (kg)", "DAA Allowance", "DAA Exceeded",
+                "Small/Unhanged Heads", "Small/Unhanged Weight (kg)", "Available Heads",
                 "Net Live Weight (kg)", "Avg Weight (kg)", "Received By"
         );
 
@@ -98,17 +103,25 @@ public class ProductionReportExcelService {
             rows.add(Arrays.asList(
                     r.getReceivingNumber(), r.getOrderNumber(), r.getProductionDate(),
                     r.getOrderStatus() != null ? r.getOrderStatus().name() : "",
-                    r.getSupplierName(), r.getFarmOrigin(), r.getPlateNumber(), r.getArrivalTime(),
-                    r.getDeliveredHeads(), r.getActualDoa(), r.getDoaAllowanceHeads(), r.isDoaExceeded(),
-                    r.getAcceptedHeads(), r.getActualDaa(), r.getDaaAllowanceHeads(), r.isDaaExceeded(),
+                    r.getTripNumber(), r.getSupplierName(), r.getFarmOrigin(), r.getBroilerAddress(),
+                    r.getPlateNumber(), r.getHeadsWithdrawnFromBroiler(), r.getBirdsPerCoop(),
+                    r.getFeedsWithdrawalTime(), r.getBaviDepartureTime(), r.getFarmArrivalTime(),
+                    r.getLoadingStartTime(), r.getLoadingEndTime(), r.getFarmDepartureTime(),
+                    r.getBaviArrivalTime(), r.getWeighingTime(), r.getHangingTime(), r.getNumberOfHarvesters(),
+                    r.getArrivalTime(),
+                    r.getDeliveredHeads(), r.getActualDoa(), r.getDoaWeightKg(), r.getDoaAllowanceHeads(), r.isDoaExceeded(),
+                    r.getAcceptedHeads(), r.getActualDaa(), r.getDaaWeightKg(), r.getDaaAllowanceHeads(), r.isDaaExceeded(),
+                    r.getSmallUnhangedHeads(), r.getSmallUnhangedWeightKg(),
                     r.getAvailableHeads(), r.getNetLiveWeightKg(), r.getAverageLiveWeightKg(), r.getReceivedByName()
             ));
         }
 
         List<Object> totalRow = Arrays.asList(
-                "TOTAL", "", "", "", "", "", "", "",
-                report.getTotalDeliveredHeads(), report.getTotalActualDoa(), "", "",
-                report.getTotalAcceptedHeads(), report.getTotalActualDaa(), "", "",
+                "TOTAL", "", "", "", "", "", "", "", "", "", "",
+                "", "", "", "", "", "", "", "", "", "", "",
+                report.getTotalDeliveredHeads(), report.getTotalActualDoa(), report.getTotalDoaWeightKg(), "", "",
+                report.getTotalAcceptedHeads(), report.getTotalActualDaa(), report.getTotalDaaWeightKg(), "", "",
+                report.getTotalSmallUnhangedHeads(), report.getTotalSmallUnhangedWeightKg(),
                 report.getTotalAvailableHeads(), report.getTotalNetLiveWeightKg(), report.getAverageLiveWeightKg(), ""
         );
 

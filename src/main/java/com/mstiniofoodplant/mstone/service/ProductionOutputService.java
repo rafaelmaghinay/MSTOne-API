@@ -7,11 +7,13 @@ import com.mstiniofoodplant.mstone.dto.production.ProductionOutputUpdateRequest;
 import com.mstiniofoodplant.mstone.enums.ProductionOrderStatus;
 import com.mstiniofoodplant.mstone.enums.QaProductDisposition;
 import com.mstiniofoodplant.mstone.model.Employees;
+import com.mstiniofoodplant.mstone.model.LiveChickenReceipt;
 import com.mstiniofoodplant.mstone.model.ProductionAuditLog;
 import com.mstiniofoodplant.mstone.model.ProductionOrder;
 import com.mstiniofoodplant.mstone.model.ProductionOutput;
 import com.mstiniofoodplant.mstone.model.ProductionQaInspection;
 import com.mstiniofoodplant.mstone.repository.EmployeesRepository;
+import com.mstiniofoodplant.mstone.repository.LiveChickenReceiptRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionAuditLogRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionHourlyLogRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionOrderRepository;
@@ -37,6 +39,7 @@ public class ProductionOutputService {
 
     private final ProductionOutputRepository outputRepository;
     private final ProductionOrderRepository orderRepository;
+    private final LiveChickenReceiptRepository receiptRepository;
     private final ProductionHourlyLogRepository hourlyLogRepository;
     private final ProductionQaInspectionRepository qaInspectionRepository;
     private final ProductionAuditLogRepository auditLogRepository;
@@ -46,6 +49,7 @@ public class ProductionOutputService {
     public ProductionOutputService(
             ProductionOutputRepository outputRepository,
             ProductionOrderRepository orderRepository,
+            LiveChickenReceiptRepository receiptRepository,
             ProductionHourlyLogRepository hourlyLogRepository,
             ProductionQaInspectionRepository qaInspectionRepository,
             ProductionAuditLogRepository auditLogRepository,
@@ -53,6 +57,7 @@ public class ProductionOutputService {
             CurrentUserResolver currentUserResolver) {
         this.outputRepository = outputRepository;
         this.orderRepository = orderRepository;
+        this.receiptRepository = receiptRepository;
         this.hourlyLogRepository = hourlyLogRepository;
         this.qaInspectionRepository = qaInspectionRepository;
         this.auditLogRepository = auditLogRepository;
@@ -113,6 +118,9 @@ public class ProductionOutputService {
             output.setFullyCondemnedWeightKg(request.getFullyCondemnedWeightKg() != null ? request.getFullyCondemnedWeightKg() : BigDecimal.ZERO);
         }
 
+        validateOutputExcludesDoaAndDaa(order.getId(), output);
+        validateDispositionWeights(output);
+
         output.setRemarks(request.getRemarks());
         output.setRecordedBy(currentEmployee);
         output.setRecordedAt(request.getRecordedAt() != null ? request.getRecordedAt() : LocalDateTime.now());
@@ -154,6 +162,7 @@ public class ProductionOutputService {
         QaMetrics qaMetrics = aggregateQaMetrics(order.getId());
         if (Boolean.TRUE.equals(request.getAutoPopulateFromQa())) {
             output.setFcbHeads(request.getFcbHeads() != null ? request.getFcbHeads() : qaMetrics.fcbHeads);
+            if (request.getFcbWeightKg() != null) output.setFcbWeightKg(request.getFcbWeightKg());
             output.setFccHeads(request.getFccHeads() != null ? request.getFccHeads() : qaMetrics.fccHeads);
             output.setFccRecoveredWeightKg(request.getFccRecoveredWeightKg() != null ? request.getFccRecoveredWeightKg() : qaMetrics.fccRecoveredWeightKg);
             output.setFccCondemnedWeightKg(request.getFccCondemnedWeightKg() != null ? request.getFccCondemnedWeightKg() : qaMetrics.fccCondemnedWeightKg);
@@ -168,6 +177,9 @@ public class ProductionOutputService {
             if (request.getFullyCondemnedHeads() != null) output.setFullyCondemnedHeads(request.getFullyCondemnedHeads());
             if (request.getFullyCondemnedWeightKg() != null) output.setFullyCondemnedWeightKg(request.getFullyCondemnedWeightKg());
         }
+
+        validateOutputExcludesDoaAndDaa(order.getId(), output);
+        validateDispositionWeights(output);
 
         if (request.getRemarks() != null) output.setRemarks(request.getRemarks());
         if (request.getRecordedAt() != null) output.setRecordedAt(request.getRecordedAt());
@@ -346,6 +358,73 @@ public class ProductionOutputService {
         metrics.fccCondemnedWeightKg = metrics.fccCondemnedWeightKg.setScale(3, RoundingMode.HALF_UP);
         metrics.fullyCondemnedWeightKg = metrics.fullyCondemnedWeightKg.setScale(3, RoundingMode.HALF_UP);
         return metrics;
+    }
+
+    private void validateOutputExcludesDoaAndDaa(UUID orderId, ProductionOutput output) {
+        if (output == null || receiptRepository == null) {
+            return;
+        }
+        int headsProcessed = output.getHeadsProcessed() != null ? output.getHeadsProcessed() : 0;
+        int dressedSaleableHeads = (output.getRegularWholeHeads() != null ? output.getRegularWholeHeads() : 0)
+                + (output.getFcbHeads() != null ? output.getFcbHeads() : 0)
+                + (output.getFccHeads() != null ? output.getFccHeads() : 0);
+        int totalClassifiedHeads = dressedSaleableHeads
+                + (output.getFullyCondemnedHeads() != null ? output.getFullyCondemnedHeads() : 0);
+
+        if (headsProcessed <= 0 && totalClassifiedHeads <= 0) {
+            return;
+        }
+
+        List<LiveChickenReceipt> receipts = receiptRepository.findByProductionOrderId(orderId);
+        if (receipts == null || receipts.isEmpty()) {
+            return;
+        }
+
+        int totalDelivered = 0;
+        int totalDoa = 0;
+        int totalDaa = 0;
+        int totalAvailable = 0;
+        for (LiveChickenReceipt r : receipts) {
+            int delivered = r.getDeliveredHeads() != null ? r.getDeliveredHeads() : 0;
+            int doa = r.getActualDoa() != null ? r.getActualDoa() : 0;
+            int daa = r.getActualDaa() != null ? r.getActualDaa() : 0;
+            int computedAvailable = Math.max(0, delivered - doa - daa);
+            int available = r.getAvailableHeads() != null
+                    ? Math.min(r.getAvailableHeads(), computedAvailable)
+                    : computedAvailable;
+            totalDelivered += delivered;
+            totalDoa += doa;
+            totalDaa += daa;
+            totalAvailable += available;
+        }
+
+        if (headsProcessed > totalAvailable) {
+            throw new IllegalArgumentException(
+                    "Heads processed (" + headsProcessed + ") cannot exceed available live birds for processing (" +
+                    totalAvailable + " out of " + totalDelivered + " delivered). DOA (" + totalDoa +
+                    ") and DAA (" + totalDaa + ") birds must not be processed or dressed.");
+        }
+        if (totalClassifiedHeads > totalAvailable) {
+            throw new IllegalArgumentException(
+                    "Total dressed/classified heads (" + totalClassifiedHeads + ") cannot exceed available live birds for processing (" +
+                    totalAvailable + " out of " + totalDelivered + " delivered). DOA (" + totalDoa +
+                    ") and DAA (" + totalDaa + ") birds must not be processed or dressed.");
+        }
+    }
+
+    private void validateDispositionWeights(ProductionOutput output) {
+        if (output == null) {
+            return;
+        }
+        BigDecimal dressedWt = output.getDressedWeightKg() != null ? output.getDressedWeightKg() : BigDecimal.ZERO;
+        BigDecimal fcbWt = output.getFcbWeightKg() != null ? output.getFcbWeightKg() : BigDecimal.ZERO;
+        BigDecimal fccRecWt = output.getFccRecoveredWeightKg() != null ? output.getFccRecoveredWeightKg() : BigDecimal.ZERO;
+        BigDecimal combined = fcbWt.add(fccRecWt);
+        if (combined.compareTo(dressedWt) > 0) {
+            throw new IllegalArgumentException(
+                    "FCB Whole Weight (" + fcbWt + " kg) + FCC Recovered Weight (" + fccRecWt + " kg) = " +
+                    combined + " kg cannot exceed Total Dressed Chicken Weight (" + dressedWt + " kg).");
+        }
     }
 
     private int resolveDailyProcessedHeads(ProductionOrder order) {

@@ -187,15 +187,33 @@ class ProductionReportServiceTest {
         r1.setReceivingNumber("RCV-2026-0001");
         r1.setSupplierName("San Miguel Poultry");
         r1.setFarmOrigin("Bulacan Farm 1");
+        r1.setBroilerAddress("Brgy. Pulong Buhangin, Bulacan");
         r1.setPlateNumber("ABC-123");
+        r1.setTripNumber("TRIP-01");
+        r1.setHeadsWithdrawnFromBroiler(5010);
+        r1.setBirdsPerCoop(10);
+        r1.setFeedsWithdrawalTime(LocalDateTime.of(2026, 11, 25, 18, 0));
+        r1.setBaviDepartureTime(LocalDateTime.of(2026, 11, 25, 22, 0));
+        r1.setFarmArrivalTime(LocalDateTime.of(2026, 11, 25, 23, 30));
+        r1.setLoadingStartTime(LocalDateTime.of(2026, 11, 26, 0, 0));
+        r1.setLoadingEndTime(LocalDateTime.of(2026, 11, 26, 2, 0));
+        r1.setFarmDepartureTime(LocalDateTime.of(2026, 11, 26, 2, 15));
+        r1.setBaviArrivalTime(LocalDateTime.of(2026, 11, 26, 4, 0));
+        r1.setWeighingTime(LocalDateTime.of(2026, 11, 26, 4, 30));
+        r1.setHangingTime(LocalDateTime.of(2026, 11, 26, 5, 0));
+        r1.setNumberOfHarvesters(10);
         r1.setDeliveredHeads(5000);
         r1.setActualDoa(20);
+        r1.setDoaWeightKg(new BigDecimal("34.00"));
         r1.setDoaAllowanceHeads(17);
         r1.setDoaExceeded(true);
         r1.setAcceptedHeads(4980);
         r1.setActualDaa(10);
+        r1.setDaaWeightKg(new BigDecimal("17.50"));
         r1.setDaaAllowanceHeads(16);
         r1.setDaaExceeded(false);
+        r1.setSmallUnhangedHeads(12);
+        r1.setSmallUnhangedWeightKg(new BigDecimal("14.40"));
         r1.setAvailableHeads(4970);
         r1.setNetLiveWeightKg(new BigDecimal("10000.00"));
 
@@ -220,7 +238,26 @@ class ProductionReportServiceTest {
         ReceivingReportResponse recv = reportService.getReceivingReport(filter, req);
         assertEquals(1, recv.getTotalTrucks());
         assertEquals(5000, recv.getTotalDeliveredHeads());
+        assertEquals(new BigDecimal("34.00"), recv.getTotalDoaWeightKg());
+        assertEquals(new BigDecimal("17.50"), recv.getTotalDaaWeightKg());
+        assertEquals(12, recv.getTotalSmallUnhangedHeads());
+        assertEquals(new BigDecimal("14.40"), recv.getTotalSmallUnhangedWeightKg());
         assertEquals(0.40, recv.getOverallDoaRatePercent());
+        assertEquals("TRIP-01", recv.getRows().get(0).getTripNumber());
+        assertEquals(5010, recv.getRows().get(0).getHeadsWithdrawnFromBroiler());
+        assertEquals(10, recv.getRows().get(0).getBirdsPerCoop());
+        assertEquals("Brgy. Pulong Buhangin, Bulacan", recv.getRows().get(0).getBroilerAddress());
+        assertEquals(10, recv.getRows().get(0).getNumberOfHarvesters());
+        assertEquals(new BigDecimal("34.00"), recv.getRows().get(0).getDoaWeightKg());
+        assertEquals(new BigDecimal("17.50"), recv.getRows().get(0).getDaaWeightKg());
+        assertEquals(12, recv.getRows().get(0).getSmallUnhangedHeads());
+        assertEquals(new BigDecimal("14.40"), recv.getRows().get(0).getSmallUnhangedWeightKg());
+
+        byte[] recvXlsx = excelService.exportReceivingReport(filter, req);
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(recvXlsx))) {
+            assertEquals(1, wb.getNumberOfSheets());
+            assertEquals("Live Chicken Receiving", wb.getSheetName(0));
+        }
 
         DoaDaaReportResponse doaDaa = reportService.getDoaDaaReport(filter, req);
         assertEquals(1, doaDaa.getTotalTrucks());

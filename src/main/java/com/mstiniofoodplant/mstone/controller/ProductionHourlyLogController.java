@@ -9,6 +9,7 @@ import com.mstiniofoodplant.mstone.enums.HourlyLogStatus;
 import com.mstiniofoodplant.mstone.service.ProductionHourlyLogService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -32,10 +33,24 @@ import java.util.UUID;
 @RequestMapping("/api/production/hourly-logs")
 public class ProductionHourlyLogController {
 
+    public static final String HOURLY_MONITORING_DISABLED_MESSAGE =
+            "Hourly Production Monitoring is currently under development and temporarily unavailable.";
+
     private final ProductionHourlyLogService hourlyLogService;
+    private boolean hourlyMonitoringEnabled = false;
 
     public ProductionHourlyLogController(ProductionHourlyLogService hourlyLogService) {
         this.hourlyLogService = hourlyLogService;
+    }
+
+    @Value("${app.features.hourly-monitoring.enabled:false}")
+    public void setHourlyMonitoringEnabled(boolean hourlyMonitoringEnabled) {
+        this.hourlyMonitoringEnabled = hourlyMonitoringEnabled;
+    }
+
+    private ResponseEntity<ApiResponse> serviceUnavailableResponse() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(new ApiResponse(false, HOURLY_MONITORING_DISABLED_MESSAGE));
     }
 
     /**
@@ -45,6 +60,9 @@ public class ProductionHourlyLogController {
     public ResponseEntity<ApiResponse> createLog(
             @Valid @RequestBody HourlyLogCreateRequest request,
             HttpServletRequest httpRequest) {
+        if (!hourlyMonitoringEnabled) {
+            return serviceUnavailableResponse();
+        }
         try {
             HourlyLogResponse created = hourlyLogService.createLog(request, httpRequest);
             return ResponseEntity.status(HttpStatus.CREATED)
@@ -69,6 +87,9 @@ public class ProductionHourlyLogController {
             @RequestParam(required = false) @DateTimeFormat(pattern = "HH:mm[:ss]") LocalTime startTime,
             @RequestParam(required = false) @DateTimeFormat(pattern = "HH:mm[:ss]") LocalTime endTime,
             HttpServletRequest httpRequest) {
+        if (!hourlyMonitoringEnabled) {
+            return serviceUnavailableResponse();
+        }
         try {
             List<HourlyLogResponse> logs = hourlyLogService.getLogs(orderId, status, startTime, endTime, httpRequest);
             return ResponseEntity.ok(new ApiResponse(true, "Hourly production logs retrieved successfully", logs));
@@ -87,6 +108,9 @@ public class ProductionHourlyLogController {
     public ResponseEntity<ApiResponse> getLogById(
             @PathVariable UUID id,
             HttpServletRequest httpRequest) {
+        if (!hourlyMonitoringEnabled) {
+            return serviceUnavailableResponse();
+        }
         try {
             HourlyLogResponse log = hourlyLogService.getLogById(id, httpRequest);
             return ResponseEntity.ok(new ApiResponse(true, "Hourly production log retrieved successfully", log));
@@ -108,6 +132,9 @@ public class ProductionHourlyLogController {
             @PathVariable UUID id,
             @Valid @RequestBody HourlyLogUpdateRequest request,
             HttpServletRequest httpRequest) {
+        if (!hourlyMonitoringEnabled) {
+            return serviceUnavailableResponse();
+        }
         try {
             HourlyLogResponse updated = hourlyLogService.updateLog(id, request, httpRequest);
             return ResponseEntity.ok(new ApiResponse(true, "Hourly production log updated successfully", updated));
@@ -130,6 +157,9 @@ public class ProductionHourlyLogController {
     public ResponseEntity<ApiResponse> deleteLog(
             @PathVariable UUID id,
             HttpServletRequest httpRequest) {
+        if (!hourlyMonitoringEnabled) {
+            return serviceUnavailableResponse();
+        }
         try {
             hourlyLogService.deleteLog(id, httpRequest);
             return ResponseEntity.ok(new ApiResponse(true, "Hourly production log deleted successfully"));
@@ -152,6 +182,9 @@ public class ProductionHourlyLogController {
     public ResponseEntity<ApiResponse> getOrderHourlyMonitoring(
             @PathVariable UUID orderId,
             HttpServletRequest httpRequest) {
+        if (!hourlyMonitoringEnabled) {
+            return serviceUnavailableResponse();
+        }
         try {
             OrderHourlyMonitoringResponse monitoring = hourlyLogService.getOrderHourlyMonitoring(orderId, httpRequest);
             return ResponseEntity.ok(new ApiResponse(true, "Order hourly monitoring retrieved successfully", monitoring));
@@ -175,6 +208,9 @@ public class ProductionHourlyLogController {
             @RequestParam(required = false) Integer operatingHours,
             @RequestParam(required = false) Integer breakIndex,
             HttpServletRequest httpRequest) {
+        if (!hourlyMonitoringEnabled) {
+            return serviceUnavailableResponse();
+        }
         try {
             List<HourlyLogResponse> slots = hourlyLogService.generateStandardSlots(orderId, shiftStart, operatingHours, breakIndex, httpRequest);
             return ResponseEntity.status(HttpStatus.CREATED)

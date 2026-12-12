@@ -21,8 +21,12 @@ public class ReceivingReportResponse {
     private int totalTrucks;
     private int totalDeliveredHeads;
     private int totalActualDoa;
+    private BigDecimal totalDoaWeightKg;
     private int totalAcceptedHeads;
     private int totalActualDaa;
+    private BigDecimal totalDaaWeightKg;
+    private int totalSmallUnhangedHeads;
+    private BigDecimal totalSmallUnhangedWeightKg;
     private int totalAvailableHeads;
     private BigDecimal totalNetLiveWeightKg;
     private BigDecimal averageLiveWeightKg;
@@ -44,21 +48,44 @@ public class ReceivingReportResponse {
         private ProductionOrderStatus orderStatus;
         private String supplierName;
         private String farmOrigin;
+        private String broilerAddress;
         private String plateNumber;
+        private String tripNumber;
+        private Integer headsWithdrawnFromBroiler;
+        private Integer birdsPerCoop;
+        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+        private LocalDateTime feedsWithdrawalTime;
+        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+        private LocalDateTime baviDepartureTime;
+        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+        private LocalDateTime farmArrivalTime;
+        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+        private LocalDateTime loadingStartTime;
+        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+        private LocalDateTime loadingEndTime;
+        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+        private LocalDateTime farmDepartureTime;
+        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+        private LocalDateTime baviArrivalTime;
+        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+        private LocalDateTime weighingTime;
+        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+        private LocalDateTime hangingTime;
+        private Integer numberOfHarvesters;
         @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
         private LocalDateTime arrivalTime;
-        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
-        private LocalDateTime unloadingStart;
-        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
-        private LocalDateTime unloadingEnd;
         private int deliveredHeads;
         private int actualDoa;
+        private BigDecimal doaWeightKg;
         private int doaAllowanceHeads;
         private boolean doaExceeded;
         private int acceptedHeads;
         private int actualDaa;
+        private BigDecimal daaWeightKg;
         private int daaAllowanceHeads;
         private boolean daaExceeded;
+        private int smallUnhangedHeads;
+        private BigDecimal smallUnhangedWeightKg;
         private int availableHeads;
         private BigDecimal netLiveWeightKg;
         private BigDecimal averageLiveWeightKg;
@@ -83,18 +110,44 @@ public class ReceivingReportResponse {
         public void setSupplierName(String supplierName) { this.supplierName = supplierName; }
         public String getFarmOrigin() { return farmOrigin; }
         public void setFarmOrigin(String farmOrigin) { this.farmOrigin = farmOrigin; }
+        public String getBroilerAddress() { return broilerAddress; }
+        public void setBroilerAddress(String broilerAddress) { this.broilerAddress = broilerAddress; }
         public String getPlateNumber() { return plateNumber; }
         public void setPlateNumber(String plateNumber) { this.plateNumber = plateNumber; }
+        public String getTripNumber() { return tripNumber; }
+        public void setTripNumber(String tripNumber) { this.tripNumber = tripNumber; }
+        public Integer getHeadsWithdrawnFromBroiler() { return headsWithdrawnFromBroiler; }
+        public void setHeadsWithdrawnFromBroiler(Integer headsWithdrawnFromBroiler) { this.headsWithdrawnFromBroiler = headsWithdrawnFromBroiler; }
+        public Integer getBirdsPerCoop() { return birdsPerCoop; }
+        public void setBirdsPerCoop(Integer birdsPerCoop) { this.birdsPerCoop = birdsPerCoop; }
+        public LocalDateTime getFeedsWithdrawalTime() { return feedsWithdrawalTime; }
+        public void setFeedsWithdrawalTime(LocalDateTime feedsWithdrawalTime) { this.feedsWithdrawalTime = feedsWithdrawalTime; }
+        public LocalDateTime getBaviDepartureTime() { return baviDepartureTime; }
+        public void setBaviDepartureTime(LocalDateTime baviDepartureTime) { this.baviDepartureTime = baviDepartureTime; }
+        public LocalDateTime getFarmArrivalTime() { return farmArrivalTime; }
+        public void setFarmArrivalTime(LocalDateTime farmArrivalTime) { this.farmArrivalTime = farmArrivalTime; }
+        public LocalDateTime getLoadingStartTime() { return loadingStartTime; }
+        public void setLoadingStartTime(LocalDateTime loadingStartTime) { this.loadingStartTime = loadingStartTime; }
+        public LocalDateTime getLoadingEndTime() { return loadingEndTime; }
+        public void setLoadingEndTime(LocalDateTime loadingEndTime) { this.loadingEndTime = loadingEndTime; }
+        public LocalDateTime getFarmDepartureTime() { return farmDepartureTime; }
+        public void setFarmDepartureTime(LocalDateTime farmDepartureTime) { this.farmDepartureTime = farmDepartureTime; }
+        public LocalDateTime getBaviArrivalTime() { return baviArrivalTime; }
+        public void setBaviArrivalTime(LocalDateTime baviArrivalTime) { this.baviArrivalTime = baviArrivalTime; }
+        public LocalDateTime getWeighingTime() { return weighingTime; }
+        public void setWeighingTime(LocalDateTime weighingTime) { this.weighingTime = weighingTime; }
+        public LocalDateTime getHangingTime() { return hangingTime; }
+        public void setHangingTime(LocalDateTime hangingTime) { this.hangingTime = hangingTime; }
+        public Integer getNumberOfHarvesters() { return numberOfHarvesters; }
+        public void setNumberOfHarvesters(Integer numberOfHarvesters) { this.numberOfHarvesters = numberOfHarvesters; }
         public LocalDateTime getArrivalTime() { return arrivalTime; }
         public void setArrivalTime(LocalDateTime arrivalTime) { this.arrivalTime = arrivalTime; }
-        public LocalDateTime getUnloadingStart() { return unloadingStart; }
-        public void setUnloadingStart(LocalDateTime unloadingStart) { this.unloadingStart = unloadingStart; }
-        public LocalDateTime getUnloadingEnd() { return unloadingEnd; }
-        public void setUnloadingEnd(LocalDateTime unloadingEnd) { this.unloadingEnd = unloadingEnd; }
         public int getDeliveredHeads() { return deliveredHeads; }
         public void setDeliveredHeads(int deliveredHeads) { this.deliveredHeads = deliveredHeads; }
         public int getActualDoa() { return actualDoa; }
         public void setActualDoa(int actualDoa) { this.actualDoa = actualDoa; }
+        public BigDecimal getDoaWeightKg() { return doaWeightKg; }
+        public void setDoaWeightKg(BigDecimal doaWeightKg) { this.doaWeightKg = doaWeightKg; }
         public int getDoaAllowanceHeads() { return doaAllowanceHeads; }
         public void setDoaAllowanceHeads(int doaAllowanceHeads) { this.doaAllowanceHeads = doaAllowanceHeads; }
         public boolean isDoaExceeded() { return doaExceeded; }
@@ -103,10 +156,16 @@ public class ReceivingReportResponse {
         public void setAcceptedHeads(int acceptedHeads) { this.acceptedHeads = acceptedHeads; }
         public int getActualDaa() { return actualDaa; }
         public void setActualDaa(int actualDaa) { this.actualDaa = actualDaa; }
+        public BigDecimal getDaaWeightKg() { return daaWeightKg; }
+        public void setDaaWeightKg(BigDecimal daaWeightKg) { this.daaWeightKg = daaWeightKg; }
         public int getDaaAllowanceHeads() { return daaAllowanceHeads; }
         public void setDaaAllowanceHeads(int daaAllowanceHeads) { this.daaAllowanceHeads = daaAllowanceHeads; }
         public boolean isDaaExceeded() { return daaExceeded; }
         public void setDaaExceeded(boolean daaExceeded) { this.daaExceeded = daaExceeded; }
+        public int getSmallUnhangedHeads() { return smallUnhangedHeads; }
+        public void setSmallUnhangedHeads(int smallUnhangedHeads) { this.smallUnhangedHeads = smallUnhangedHeads; }
+        public BigDecimal getSmallUnhangedWeightKg() { return smallUnhangedWeightKg; }
+        public void setSmallUnhangedWeightKg(BigDecimal smallUnhangedWeightKg) { this.smallUnhangedWeightKg = smallUnhangedWeightKg; }
         public int getAvailableHeads() { return availableHeads; }
         public void setAvailableHeads(int availableHeads) { this.availableHeads = availableHeads; }
         public BigDecimal getNetLiveWeightKg() { return netLiveWeightKg; }
@@ -127,10 +186,18 @@ public class ReceivingReportResponse {
     public void setTotalDeliveredHeads(int totalDeliveredHeads) { this.totalDeliveredHeads = totalDeliveredHeads; }
     public int getTotalActualDoa() { return totalActualDoa; }
     public void setTotalActualDoa(int totalActualDoa) { this.totalActualDoa = totalActualDoa; }
+    public BigDecimal getTotalDoaWeightKg() { return totalDoaWeightKg; }
+    public void setTotalDoaWeightKg(BigDecimal totalDoaWeightKg) { this.totalDoaWeightKg = totalDoaWeightKg; }
     public int getTotalAcceptedHeads() { return totalAcceptedHeads; }
     public void setTotalAcceptedHeads(int totalAcceptedHeads) { this.totalAcceptedHeads = totalAcceptedHeads; }
     public int getTotalActualDaa() { return totalActualDaa; }
     public void setTotalActualDaa(int totalActualDaa) { this.totalActualDaa = totalActualDaa; }
+    public BigDecimal getTotalDaaWeightKg() { return totalDaaWeightKg; }
+    public void setTotalDaaWeightKg(BigDecimal totalDaaWeightKg) { this.totalDaaWeightKg = totalDaaWeightKg; }
+    public int getTotalSmallUnhangedHeads() { return totalSmallUnhangedHeads; }
+    public void setTotalSmallUnhangedHeads(int totalSmallUnhangedHeads) { this.totalSmallUnhangedHeads = totalSmallUnhangedHeads; }
+    public BigDecimal getTotalSmallUnhangedWeightKg() { return totalSmallUnhangedWeightKg; }
+    public void setTotalSmallUnhangedWeightKg(BigDecimal totalSmallUnhangedWeightKg) { this.totalSmallUnhangedWeightKg = totalSmallUnhangedWeightKg; }
     public int getTotalAvailableHeads() { return totalAvailableHeads; }
     public void setTotalAvailableHeads(int totalAvailableHeads) { this.totalAvailableHeads = totalAvailableHeads; }
     public BigDecimal getTotalNetLiveWeightKg() { return totalNetLiveWeightKg; }

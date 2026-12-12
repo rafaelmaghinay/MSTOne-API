@@ -18,10 +18,14 @@ public class LiveChickenReceivingSummaryResponse {
     private int totalTrucks;
     private int totalDeliveredHeads;
     private int totalActualDoa;
+    private BigDecimal totalDoaWeightKg;
     private int totalDoaAllowanceHeads;
     private int totalAcceptedHeads;
     private int totalActualDaa;
+    private BigDecimal totalDaaWeightKg;
     private int totalDaaAllowanceHeads;
+    private int totalSmallUnhangedHeads;
+    private BigDecimal totalSmallUnhangedWeightKg;
     private int totalAvailableHeads;
 
     private BigDecimal totalNetLiveWeightKg;
@@ -86,6 +90,14 @@ public class LiveChickenReceivingSummaryResponse {
         this.totalActualDoa = totalActualDoa;
     }
 
+    public BigDecimal getTotalDoaWeightKg() {
+        return totalDoaWeightKg;
+    }
+
+    public void setTotalDoaWeightKg(BigDecimal totalDoaWeightKg) {
+        this.totalDoaWeightKg = totalDoaWeightKg;
+    }
+
     public int getTotalDoaAllowanceHeads() {
         return totalDoaAllowanceHeads;
     }
@@ -110,12 +122,36 @@ public class LiveChickenReceivingSummaryResponse {
         this.totalActualDaa = totalActualDaa;
     }
 
+    public BigDecimal getTotalDaaWeightKg() {
+        return totalDaaWeightKg;
+    }
+
+    public void setTotalDaaWeightKg(BigDecimal totalDaaWeightKg) {
+        this.totalDaaWeightKg = totalDaaWeightKg;
+    }
+
     public int getTotalDaaAllowanceHeads() {
         return totalDaaAllowanceHeads;
     }
 
     public void setTotalDaaAllowanceHeads(int totalDaaAllowanceHeads) {
         this.totalDaaAllowanceHeads = totalDaaAllowanceHeads;
+    }
+
+    public int getTotalSmallUnhangedHeads() {
+        return totalSmallUnhangedHeads;
+    }
+
+    public void setTotalSmallUnhangedHeads(int totalSmallUnhangedHeads) {
+        this.totalSmallUnhangedHeads = totalSmallUnhangedHeads;
+    }
+
+    public BigDecimal getTotalSmallUnhangedWeightKg() {
+        return totalSmallUnhangedWeightKg;
+    }
+
+    public void setTotalSmallUnhangedWeightKg(BigDecimal totalSmallUnhangedWeightKg) {
+        this.totalSmallUnhangedWeightKg = totalSmallUnhangedWeightKg;
     }
 
     public int getTotalAvailableHeads() {

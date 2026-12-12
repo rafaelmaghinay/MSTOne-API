@@ -30,6 +30,7 @@ import com.mstiniofoodplant.mstone.repository.ProductionOutputRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionQaInspectionRepository;
 import com.mstiniofoodplant.mstone.security.CurrentUserResolver;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -63,6 +64,7 @@ public class ProductionValidationService {
     private final ProductionHourlyLogService hourlyLogService;
     private final ProductionQaService qaService;
     private final ProductionOrderService orderService;
+    private boolean hourlyMonitoringEnabled = true;
 
     public ProductionValidationService(
             ProductionOrderRepository orderRepository,
@@ -91,6 +93,11 @@ public class ProductionValidationService {
         this.hourlyLogService = hourlyLogService;
         this.qaService = qaService;
         this.orderService = orderService;
+    }
+
+    @Value("${app.features.hourly-monitoring.enabled:false}")
+    public void setHourlyMonitoringEnabled(boolean hourlyMonitoringEnabled) {
+        this.hourlyMonitoringEnabled = hourlyMonitoringEnabled;
     }
 
     /**
@@ -218,7 +225,13 @@ public class ProductionValidationService {
         int totalDoa = receipts.stream().mapToInt(r -> r.getActualDoa() != null ? r.getActualDoa() : 0).sum();
         int totalDaa = receipts.stream().mapToInt(r -> r.getActualDaa() != null ? r.getActualDaa() : 0).sum();
         int totalAccepted = receipts.stream().mapToInt(r -> r.getAcceptedHeads() != null ? r.getAcceptedHeads() : 0).sum();
-        int availableForProcessing = receipts.stream().mapToInt(r -> r.getAvailableHeads() != null ? r.getAvailableHeads() : 0).sum();
+        int availableForProcessing = receipts.stream().mapToInt(r -> {
+            int delivered = r.getDeliveredHeads() != null ? r.getDeliveredHeads() : 0;
+            int doa = r.getActualDoa() != null ? r.getActualDoa() : 0;
+            int daa = r.getActualDaa() != null ? r.getActualDaa() : 0;
+            int computed = Math.max(0, delivered - doa - daa);
+            return r.getAvailableHeads() != null ? Math.min(r.getAvailableHeads(), computed) : computed;
+        }).sum();
         BigDecimal totalLiveWeight = receipts.stream()
                 .map(r -> r.getNetLiveWeightKg() != null ? r.getNetLiveWeightKg() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -232,23 +245,31 @@ public class ProductionValidationService {
         pkg.setTotalLiveWeightReceivedKg(totalLiveWeight.setScale(3, RoundingMode.HALF_UP));
 
         // 3. Hourly Monitoring Dossier
-        List<ProductionHourlyLog> hourlyLogs = hourlyLogRepository.findByProductionOrderIdOrderByStartTimeAsc(orderId);
-        int hourlyLogsCount = hourlyLogs.size();
-        int hourlyActualTotal = hourlyLogs.stream().mapToInt(l -> l.getActualHeads() != null ? l.getActualHeads() : 0).sum();
-        int hourlyTargetTotal = hourlyLogs.stream().mapToInt(l -> l.getTargetHeads() != null ? l.getTargetHeads() : 0).sum();
-        int hourlyVariance = hourlyActualTotal - hourlyTargetTotal;
-        double hourlyAchievement = hourlyTargetTotal > 0
-                ? BigDecimal.valueOf(((double) hourlyActualTotal / hourlyTargetTotal) * 100.0).setScale(2, RoundingMode.HALF_UP).doubleValue()
-                : 0.0;
-
+        int hourlyLogsCount = 0;
+        int hourlyActualTotal = 0;
+        int hourlyTargetTotal = 0;
+        int hourlyVariance = 0;
+        double hourlyAchievement = 0.0;
         List<MissingIntervalDto> missingIntervals = Collections.emptyList();
-        try {
-            com.mstiniofoodplant.mstone.dto.production.OrderHourlyMonitoringResponse monitoring =
-                    hourlyLogService.getOrderHourlyMonitoring(orderId, httpRequest);
-            if (monitoring != null && monitoring.getMissingIntervals() != null) {
-                missingIntervals = monitoring.getMissingIntervals();
+
+        if (hourlyMonitoringEnabled) {
+            List<ProductionHourlyLog> hourlyLogs = hourlyLogRepository.findByProductionOrderIdOrderByStartTimeAsc(orderId);
+            hourlyLogsCount = hourlyLogs.size();
+            hourlyActualTotal = hourlyLogs.stream().mapToInt(l -> l.getActualHeads() != null ? l.getActualHeads() : 0).sum();
+            hourlyTargetTotal = hourlyLogs.stream().mapToInt(l -> l.getTargetHeads() != null ? l.getTargetHeads() : 0).sum();
+            hourlyVariance = hourlyActualTotal - hourlyTargetTotal;
+            hourlyAchievement = hourlyTargetTotal > 0
+                    ? BigDecimal.valueOf(((double) hourlyActualTotal / hourlyTargetTotal) * 100.0).setScale(2, RoundingMode.HALF_UP).doubleValue()
+                    : 0.0;
+
+            try {
+                com.mstiniofoodplant.mstone.dto.production.OrderHourlyMonitoringResponse monitoring =
+                        hourlyLogService.getOrderHourlyMonitoring(orderId, httpRequest);
+                if (monitoring != null && monitoring.getMissingIntervals() != null) {
+                    missingIntervals = monitoring.getMissingIntervals();
+                }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
         }
 
         pkg.setTotalHourlyLogsRecorded(hourlyLogsCount);
@@ -371,7 +392,15 @@ public class ProductionValidationService {
         }
 
         // Check 3: Hourly Logs Completeness
-        if (missingIntervals.isEmpty()) {
+        if (!hourlyMonitoringEnabled) {
+            checklist.add(new ValidationCheckItemDto(
+                    "HOURLY_LOGS",
+                    "Hourly Production Logs Coverage",
+                    "INFO",
+                    "Hourly Production Monitoring is currently under development and skipped during validation.",
+                    "INFO"
+            ));
+        } else if (missingIntervals.isEmpty()) {
             checklist.add(new ValidationCheckItemDto(
                     "HOURLY_LOGS",
                     "Hourly Production Logs Coverage",
@@ -434,23 +463,46 @@ public class ProductionValidationService {
             ));
         }
 
-        // Check 6: Receiving vs Processing Discrepancy
+        // Check 6: Receiving vs Processing Discrepancy (DOA and DAA must never be processed or dressed)
         if (totalTrucks > 0) {
-            int headsProcessedVal = output != null ? output.getHeadsProcessed() : order.getActualHeadsProcessed();
+            int outputHeads = (output != null && output.getHeadsProcessed() != null) ? output.getHeadsProcessed() : 0;
+            int dressedAndClassifiedHeads = output != null
+                    ? (output.getRegularWholeHeads() != null ? output.getRegularWholeHeads() : 0)
+                    + (output.getFcbHeads() != null ? output.getFcbHeads() : 0)
+                    + (output.getFccHeads() != null ? output.getFccHeads() : 0)
+                    + (output.getFullyCondemnedHeads() != null ? output.getFullyCondemnedHeads() : 0)
+                    : 0;
+            int orderHeads = order.getActualHeadsProcessed() != null ? order.getActualHeadsProcessed() : 0;
+            int headsProcessedVal = Math.max(Math.max(outputHeads, dressedAndClassifiedHeads), Math.max(orderHeads, hourlyActualTotal));
             int receivingDiff = availableForProcessing - headsProcessedVal;
-            checklist.add(new ValidationCheckItemDto(
-                    "RECEIVING_COMPARISON",
-                    "Receiving vs Processed Heads",
-                    "INFO",
-                    "Truck receiving recorded " + totalAccepted + " accepted birds (" + availableForProcessing +
-                    " available after DAA). Actual processed: " + headsProcessedVal + " birds (Difference: " + receivingDiff + ").",
-                    "INFO"
-            ));
+            if (headsProcessedVal > availableForProcessing) {
+                blockingCount++;
+                checklist.add(new ValidationCheckItemDto(
+                        "RECEIVING_COMPARISON",
+                        "Receiving vs Processed/Dressed Heads (DOA/DAA Excluded)",
+                        "FAIL",
+                        "Processed/dressed heads (" + headsProcessedVal + ") exceed available live birds for processing (" +
+                        availableForProcessing + " out of " + totalDelivered + " delivered; DOA: " + totalDoa +
+                        ", DAA: " + totalDaa + "). DOA and DAA birds must not be processed or dressed.",
+                        "CRITICAL"
+                ));
+            } else {
+                checklist.add(new ValidationCheckItemDto(
+                        "RECEIVING_COMPARISON",
+                        "Receiving vs Processed/Dressed Heads (DOA/DAA Excluded)",
+                        "PASS",
+                        "DOA (" + totalDoa + ") and DAA (" + totalDaa + ") excluded. Truck receiving recorded " +
+                        totalAccepted + " accepted birds (" + availableForProcessing +
+                        " available after DAA). Actual processed/dressed: " + headsProcessedVal +
+                        " birds (Remaining available: " + receivingDiff + ").",
+                        "INFO"
+                ));
+            }
         } else {
             warningsCount++;
             checklist.add(new ValidationCheckItemDto(
                     "RECEIVING_COMPARISON",
-                    "Receiving vs Processed Heads",
+                    "Receiving vs Processed/Dressed Heads (DOA/DAA Excluded)",
                     "WARN",
                     "No truck receiving records attached to this production order.",
                     "WARNING"

@@ -1076,14 +1076,15 @@ Live chicken receiving is recorded **per individual delivery truck** by the Line
 - **Threshold Exceeded Flags**:
   - `doaExceeded`: `true` if $\text{Actual DOA} > \text{DOA Allowance Heads}$
   - `daaExceeded`: `true` if $\text{Actual DAA} > \text{DAA Allowance Heads}$
+- **DOA & DAA Excluded from Processing / Dressing**: DOA and DAA birds are never eligible to be processed or dressed. Whenever truck receiving records exist for a production order, cumulative hourly log heads (`ProductionHourlyLogService`), daily output processed and dressed/classified heads (`ProductionOutputService`), order submission/validation (`ProductionOrderService`), supervisor validation (`ProductionValidationService`, `RECEIVING_COMPARISON` critical blocking check), and dressed chicken custody handover/confirmation (`BirdStockCustodyService`) are strictly capped at total `availableHeads` (`deliveredHeads - actualDoa - actualDaa`).
 - **Lock Protection**: Receiving records cannot be created, modified, or deleted once the parent Daily Production Order has been `CLOSED`.
 - **Audit Logging**: Every create, update, and delete action writes an immutable record to `production_audit_logs`.
 
 ---
 
-#### 2. Database Schema (Flyway V24 & V25)
+#### 2. Database Schema (Flyway V24, V25, V34, V35, V36 & V37)
 
-Managed via [`V24__create_live_chicken_receipts_table.sql`](file:///C:/Users/Owner/Desktop/MST%20ONE/Backend/mstone/src/main/resources/db/migration/V24__create_live_chicken_receipts_table.sql) and [`V25__add_live_chicken_receipt_extra_fields.sql`](file:///C:/Users/Owner/Desktop/MST%20ONE/Backend/mstone/src/main/resources/db/migration/V25__add_live_chicken_receipt_extra_fields.sql):
+Managed via [`V24__create_live_chicken_receipts_table.sql`](file:///C:/Users/rafra/OneDrive/Desktop/MST%20One/api/src/main/resources/db/migration/V24__create_live_chicken_receipts_table.sql), [`V25__add_live_chicken_receipt_extra_fields.sql`](file:///C:/Users/rafra/OneDrive/Desktop/MST%20One/api/src/main/resources/db/migration/V25__add_live_chicken_receipt_extra_fields.sql), [`V34__update_live_chicken_receipt_delivery_fields.sql`](file:///C:/Users/rafra/OneDrive/Desktop/MST%20One/api/src/main/resources/db/migration/V34__update_live_chicken_receipt_delivery_fields.sql), [`V35__add_small_unhanged_and_mortality_weights.sql`](file:///C:/Users/rafra/OneDrive/Desktop/MST%20One/api/src/main/resources/db/migration/V35__add_small_unhanged_and_mortality_weights.sql), [`V36__remove_unloading_times_from_live_chicken_receipts.sql`](file:///C:/Users/rafra/OneDrive/Desktop/MST%20One/api/src/main/resources/db/migration/V36__remove_unloading_times_from_live_chicken_receipts.sql), and [`V37__add_birds_per_coop_to_live_chicken_receipts.sql`](file:///C:/Users/rafra/OneDrive/Desktop/MST%20One/api/src/main/resources/db/migration/V37__add_birds_per_coop_to_live_chicken_receipts.sql):
 
 ##### `live_chicken_receipts`
 - `id`: UUID (Primary Key)
@@ -1091,24 +1092,39 @@ Managed via [`V24__create_live_chicken_receipts_table.sql`](file:///C:/Users/Own
 - `production_order_id`: UUID NOT NULL (FK -> `production_orders.id` ON DELETE CASCADE)
 - `supplier_name`: VARCHAR(150) NOT NULL
 - `farm_origin`: VARCHAR(150)
-- `plate_number`: VARCHAR(30) NOT NULL
+- `plate_number`: VARCHAR(50) NOT NULL
 - `driver_name`: VARCHAR(100)
 - `truck_seal_number`: VARCHAR(100)
 - `trucking_company`: VARCHAR(150)
 - `helper_1`: VARCHAR(100) *(optional)*
 - `helper_2`: VARCHAR(100) *(optional)*
 - `total_coops`: INTEGER (CHECK >= 0)
+- `birds_per_coop`: INTEGER (CHECK >= 0)
 - `broiler_age`: INTEGER (CHECK > 0, age in days)
-- `building`: VARCHAR(100)
+- `trip_number`: VARCHAR(100)
+- `heads_withdrawn_from_broiler`: INTEGER (CHECK >= 0)
+- `broiler_address`: TEXT
 - `pen_number`: VARCHAR(50)
 - `sex`: VARCHAR(10) (CHECK `M`, `F`, or `M/F`)
+- `feeds_withdrawal_time`: TIMESTAMPTZ
+- `bavi_departure_time`: TIMESTAMPTZ
+- `farm_arrival_time`: TIMESTAMPTZ
+- `loading_start_time`: TIMESTAMPTZ
+- `loading_end_time`: TIMESTAMPTZ
+- `farm_departure_time`: TIMESTAMPTZ
+- `bavi_arrival_time`: TIMESTAMPTZ
+- `weighing_time`: TIMESTAMPTZ
+- `hanging_time`: TIMESTAMPTZ
+- `number_of_harvesters`: INTEGER (CHECK >= 0)
 - `arrival_time`: TIMESTAMPTZ NOT NULL DEFAULT now()
-- `unloading_start`: TIMESTAMPTZ
-- `unloading_end`: TIMESTAMPTZ
 - `delivered_heads`: INTEGER NOT NULL (> 0)
 - `actual_doa`: INTEGER NOT NULL DEFAULT 0
+- `doa_weight_kg`: NUMERIC(12, 2) NOT NULL DEFAULT 0.00 (CHECK >= 0)
 - `accepted_heads`: INTEGER NOT NULL
 - `actual_daa`: INTEGER NOT NULL DEFAULT 0
+- `daa_weight_kg`: NUMERIC(12, 2) NOT NULL DEFAULT 0.00 (CHECK >= 0)
+- `small_unhanged_heads`: INTEGER NOT NULL DEFAULT 0 (CHECK >= 0)
+- `small_unhanged_weight_kg`: NUMERIC(12, 2) NOT NULL DEFAULT 0.00 (CHECK >= 0)
 - `available_heads`: INTEGER NOT NULL
 - `net_live_weight_kg`: NUMERIC(12, 2) NOT NULL (> 0)
 - `average_live_weight_kg`: NUMERIC(8, 3) NOT NULL
@@ -1154,16 +1170,31 @@ Managed via [`V24__create_live_chicken_receipts_table.sql`](file:///C:/Users/Own
   "helper1": "Kiko",
   "helper2": "Noli",
   "totalCoops": 500,
+  "birdsPerCoop": 10,
   "broilerAge": 32,
-  "building": "Building 2",
+  "tripNumber": "TRIP-01",
+  "headsWithdrawnFromBroiler": 5020,
+  "broilerAddress": "Brgy. San Isidro, Santa Maria, Bulacan",
   "penNumber": "Pen 4",
   "sex": "M/F",
+  "feedsWithdrawalTime": "2026-11-25T18:00:00",
+  "baviDepartureTime": "2026-11-25T22:00:00",
+  "farmArrivalTime": "2026-11-25T23:30:00",
+  "loadingStartTime": "2026-11-26T00:00:00",
+  "loadingEndTime": "2026-11-26T02:15:00",
+  "farmDepartureTime": "2026-11-26T02:30:00",
+  "baviArrivalTime": "2026-11-26T04:15:00",
+  "weighingTime": "2026-11-26T04:45:00",
+  "hangingTime": "2026-11-26T05:30:00",
+  "numberOfHarvesters": 12,
   "arrivalTime": "2026-11-26T06:00:00",
-  "unloadingStart": "2026-11-26T06:15:00",
-  "unloadingEnd": "2026-11-26T07:00:00",
   "deliveredHeads": 5000,
   "actualDoa": 15,
+  "doaWeightKg": 25.50,
   "actualDaa": 12,
+  "daaWeightKg": 20.40,
+  "smallUnhangedHeads": 8,
+  "smallUnhangedWeightKg": 9.60,
   "netLiveWeightKg": 8500.00,
   "remarks": "Smooth delivery, birds healthy and alert."
 }
@@ -1187,25 +1218,40 @@ Managed via [`V24__create_live_chicken_receipts_table.sql`](file:///C:/Users/Own
     "helper1": "Kiko",
     "helper2": "Noli",
     "totalCoops": 500,
+    "birdsPerCoop": 10,
     "broilerAge": 32,
-    "building": "Building 2",
+    "tripNumber": "TRIP-01",
+    "headsWithdrawnFromBroiler": 5020,
+    "broilerAddress": "Brgy. San Isidro, Santa Maria, Bulacan",
     "penNumber": "Pen 4",
     "sex": "M/F",
+    "feedsWithdrawalTime": "2026-11-25T18:00:00",
+    "baviDepartureTime": "2026-11-25T22:00:00",
+    "farmArrivalTime": "2026-11-25T23:30:00",
+    "loadingStartTime": "2026-11-26T00:00:00",
+    "loadingEndTime": "2026-11-26T02:15:00",
+    "farmDepartureTime": "2026-11-26T02:30:00",
+    "baviArrivalTime": "2026-11-26T04:15:00",
+    "weighingTime": "2026-11-26T04:45:00",
+    "hangingTime": "2026-11-26T05:30:00",
+    "numberOfHarvesters": 12,
     "arrivalTime": "2026-11-26T06:00:00",
-    "unloadingStart": "2026-11-26T06:15:00",
-    "unloadingEnd": "2026-11-26T07:00:00",
     "deliveredHeads": 5000,
     "actualDoa": 15,
+    "doaWeightKg": 25.50,
     "doaAllowanceRate": 0.003300,
     "doaAllowanceHeads": 17,
     "doaExceeded": false,
     "actualDoaRatePercent": 0.3,
     "acceptedHeads": 4985,
     "actualDaa": 12,
+    "daaWeightKg": 20.40,
     "daaAllowanceRate": 0.003300,
     "daaAllowanceHeads": 16,
     "daaExceeded": false,
     "actualDaaRatePercent": 0.241,
+    "smallUnhangedHeads": 8,
+    "smallUnhangedWeightKg": 9.60,
     "availableHeads": 4973,
     "netLiveWeightKg": 8500.00,
     "averageLiveWeightKg": 1.700,
@@ -1232,10 +1278,14 @@ Managed via [`V24__create_live_chicken_receipts_table.sql`](file:///C:/Users/Own
     "totalTrucks": 2,
     "totalDeliveredHeads": 8000,
     "totalActualDoa": 40,
+    "totalDoaWeightKg": 68.00,
     "totalDoaAllowanceHeads": 27,
     "totalAcceptedHeads": 7960,
     "totalActualDaa": 20,
+    "totalDaaWeightKg": 34.00,
     "totalDaaAllowanceHeads": 26,
+    "totalSmallUnhangedHeads": 15,
+    "totalSmallUnhangedWeightKg": 18.00,
     "totalAvailableHeads": 7940,
     "totalNetLiveWeightKg": 13600.00,
     "overallAverageLiveWeightKg": 1.700,
@@ -1251,6 +1301,8 @@ Managed via [`V24__create_live_chicken_receipts_table.sql`](file:///C:/Users/Own
 ---
 
 ### 8.5 Phase 3 – Hourly Production Monitoring
+
+> **⚠️ Temporarily Disabled (Under Development):** Hourly Production Monitoring is currently disabled via `app.features.hourly-monitoring.enabled=${HOURLY_MONITORING_ENABLED:false}`. All `/api/production/hourly-logs/**` and `/api/production/reports/hourly-production*` endpoints currently return **`503 Service Unavailable`** with `"Hourly Production Monitoring is currently under development and temporarily unavailable."`, `hourly-production` is omitted from `/api/production/reports/types`, and validation/dashboards skip missing-hourly alerts until the feature is re-enabled (`HOURLY_MONITORING_ENABLED=true`).
 
 The Line Leader records hourly production logs across standard 8-hour production shifts. Rated capacity for Line 1 is 2,000 heads/hour.
 
@@ -1740,6 +1792,9 @@ The Daily Production Output module records one consolidated dressed chicken weig
   $$\text{Reconciliation Variance Heads} = \text{Heads Processed} - \text{Total Classified Heads}$$
   $$\text{isReconciled} = (\text{Reconciliation Variance Heads} == 0)$$
   - Prevents double-counting and ensures every processed chicken is accounted for in regular saleable whole stock, FCB retained, FCC parts recovery, or condemnation.
+- **Final Product Disposition Breakdown – Regular Whole Weight Formula**:
+  $$\text{Regular Whole Weight (kg)} = \text{Total Dressed Chicken Weight (kg)} - \text{FCB Whole Weight (kg)} - \text{FCC Recovered Weight (kg)}$$
+  - Automatically calculated by the backend on both create and update (`regularWholeWeightKg` is optional on input; `fcbWeightKg + fccRecoveredWeightKg` cannot exceed `dressedWeightKg`).
 - **Production Yield Indicators (Maintained Separately)**:
   - **Dressing Yield (Operations Indicator)**:
     $$\text{Dressing Yield \%} = \frac{\text{Dressed Weight (kg)}}{\text{Live Weight Processed (kg)}} \times 100$$
@@ -1768,7 +1823,7 @@ The Daily Production Output module records one consolidated dressed chicken weig
 
 ##### A. Record Consolidated Output (`POST /api/production/outputs`)
 - **Headers**: `Authorization: Bearer <JWT>`
-- **Request Body**:
+- **Request Body** (`regularWholeWeightKg` is optional and auto-calculated as `dressedWeightKg - fcbWeightKg - fccRecoveredWeightKg`):
 ```json
 {
   "productionOrderId": "e4f8d5a1-7c9b-4e12-8f3a-9d2c1e4b5a6f",
@@ -1776,7 +1831,6 @@ The Daily Production Output module records one consolidated dressed chicken weig
   "liveWeightProcessedKg": 24000.000,
   "dressedWeightKg": 17760.000,
   "regularWholeHeads": 11855,
-  "regularWholeWeightKg": 17500.000,
   "fcbHeads": 80,
   "fcbWeightKg": 120.000,
   "fccHeads": 40,
@@ -1804,7 +1858,7 @@ The Daily Production Output module records one consolidated dressed chicken weig
     "liveWeightProcessedKg": 24000.000,
     "dressedWeightKg": 17760.000,
     "regularWholeHeads": 11855,
-    "regularWholeWeightKg": 17500.000,
+    "regularWholeWeightKg": 17590.000,
     "fcbHeads": 80,
     "fcbWeightKg": 120.000,
     "fccHeads": 40,
@@ -1813,7 +1867,7 @@ The Daily Production Output module records one consolidated dressed chicken weig
     "fullyCondemnedHeads": 25,
     "fullyCondemnedWeightKg": 37.500,
     "dressingYieldPercent": 74.00,
-    "saleableProductYieldPercent": 73.63,
+    "saleableProductYieldPercent": 74.00,
     "isReconciled": true,
     "reconciliationVarianceHeads": 0,
     "remarks": "Standard daily production completed. All heads balanced.",
