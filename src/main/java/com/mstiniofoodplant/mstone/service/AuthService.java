@@ -83,7 +83,8 @@ public class AuthService {
         logger.info("User registered successfully: {} ({}) with role {}", email, newUser.getId(), assignedRole.getRoleName());
 
         // Generate JWT token
-        String jwtToken = jwtTokenProvider.generateToken(newUser.getId(), newUser.getEmail());
+        java.util.List<String> assignedRoles = java.util.List.of(assignedRole.getRoleName());
+        String jwtToken = jwtTokenProvider.generateToken(newUser.getId(), newUser.getEmail(), assignedRoles);
         long expirationTime = jwtTokenProvider.getExpirationTime();
 
         return AuthResponse.of(
@@ -92,6 +93,7 @@ public class AuthService {
                 newUser.getEmail(),
                 newUser.getFirstName(),
                 assignedRole.getRoleName(),
+                assignedRoles,
                 expirationTime);
     }
 
@@ -120,20 +122,27 @@ public class AuthService {
                 .filter(Optional::isPresent)
                 .map(Optional::get)
                 .map(Roles::getRoleName)
+                .filter(r -> r != null && !r.isBlank())
+                .distinct()
                 .toList();
 
-        String roleName = assignedRoles.stream()
+        java.util.List<String> effectiveRoles = assignedRoles.isEmpty()
+                ? java.util.List.of("Employee")
+                : assignedRoles;
+
+        String roleName = effectiveRoles.stream()
                 .filter(com.mstiniofoodplant.mstone.security.CurrentUserResolver::isMatchingSuperUserRole)
                 .findFirst()
-                .orElse(assignedRoles.isEmpty() ? "Employee" : assignedRoles.get(0));
+                .orElse(effectiveRoles.get(0));
 
-        String jwtToken = jwtTokenProvider.generateToken(user.getId(), user.getEmail());
+        String jwtToken = jwtTokenProvider.generateToken(user.getId(), user.getEmail(), effectiveRoles);
         return AuthResponse.of(
                 jwtToken,
                 user.getId(),
                 user.getEmail(),
                 user.getFirstName(),
                 roleName,
+                effectiveRoles,
                 jwtTokenProvider.getExpirationTime());
     }
 

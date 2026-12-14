@@ -1,6 +1,7 @@
 package com.mstiniofoodplant.mstone.dto.production;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.mstiniofoodplant.mstone.enums.ProductionOrderStatus;
 import com.mstiniofoodplant.mstone.enums.ProductionScheduleStatus;
 
 import java.time.LocalDate;
@@ -43,6 +44,7 @@ public class ProductionScheduleResponse {
     private boolean hasGeneratedOrder;
     private UUID generatedOrderId;
     private String generatedOrderNumber;
+    private ProductionOrderStatus generatedOrderStatus;
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -208,6 +210,14 @@ public class ProductionScheduleResponse {
 
     public void setGeneratedOrderNumber(String generatedOrderNumber) {
         this.generatedOrderNumber = generatedOrderNumber;
+    }
+
+    public ProductionOrderStatus getGeneratedOrderStatus() {
+        return generatedOrderStatus;
+    }
+
+    public void setGeneratedOrderStatus(ProductionOrderStatus generatedOrderStatus) {
+        this.generatedOrderStatus = generatedOrderStatus;
     }
 
     public LocalDateTime getCreatedAt() {

@@ -1,6 +1,9 @@
 package com.mstiniofoodplant.mstone.service;
 
+import com.mstiniofoodplant.mstone.dto.AuthResponse;
 import com.mstiniofoodplant.mstone.dto.ChangePasswordRequest;
+import com.mstiniofoodplant.mstone.model.Roles;
+import com.mstiniofoodplant.mstone.model.User_Roles;
 import com.mstiniofoodplant.mstone.model.Users;
 import com.mstiniofoodplant.mstone.repository.RolesRepository;
 import com.mstiniofoodplant.mstone.repository.User_RolesRepository;
@@ -14,6 +17,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -140,5 +145,39 @@ class AuthServiceTest {
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> authService.adminResetPassword(userId, "abc"));
         assertEquals("New password must be at least 6 characters long", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("Login returns all assigned roles for multi-role user")
+    void loginUser_ReturnsAllAssignedRoles() {
+        User_Roles ur1 = new User_Roles();
+        ur1.setUserId(userId);
+        ur1.setRoleId(10L);
+        User_Roles ur2 = new User_Roles();
+        ur2.setUserId(userId);
+        ur2.setRoleId(20L);
+
+        Roles lineLeader = new Roles();
+        lineLeader.setId(10L);
+        lineLeader.setRoleName("Line Leader");
+
+        Roles inventory = new Roles();
+        inventory.setId(20L);
+        inventory.setRoleName("Inventory");
+
+        when(userService.findByEmail("test@mstone.local")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("Secret123", "hashed_old_password")).thenReturn(true);
+        when(userRolesRepository.findAllByUserId(userId)).thenReturn(List.of(ur1, ur2));
+        when(rolesRepository.findById(10L)).thenReturn(Optional.of(lineLeader));
+        when(rolesRepository.findById(20L)).thenReturn(Optional.of(inventory));
+        when(jwtTokenProvider.generateToken(eq(userId), eq("test@mstone.local"), eq(List.of("Line Leader", "Inventory"))))
+                .thenReturn("jwt-multi-role-token");
+        when(jwtTokenProvider.getExpirationTime()).thenReturn(86400000L);
+
+        AuthResponse response = authService.loginUser("test@mstone.local", "Secret123");
+
+        assertEquals("Line Leader", response.getRole());
+        assertEquals(List.of("Line Leader", "Inventory"), response.getRoles());
+        assertEquals("jwt-multi-role-token", response.getJwtToken());
     }
 }

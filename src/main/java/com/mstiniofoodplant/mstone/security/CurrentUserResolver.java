@@ -178,9 +178,10 @@ public class CurrentUserResolver {
         if (raw.equals("SUPERVISOR")) return "SUPERVISOR";
         if (raw.equals("LINELEADER")) return "LINE_LEADER";
         if (raw.equals("QA") || raw.equals("QAPERSONNEL") || raw.equals("QUALITYASSURANCE")) return "QA";
-        if (raw.equals("INVENTORY") || raw.equals("WAREHOUSE")) return "INVENTORY";
+        if (raw.equals("INVENTORY") || raw.equals("WAREHOUSE") || raw.equals("INVENTORYMANAGER")) return "INVENTORY";
         if (raw.equals("STOCKCUSTODIAN") || raw.equals("CUSTODIAN") || raw.equals("BIRDSTOCKCUSTODIAN")) return "STOCK_CUSTODIAN";
         if (raw.equals("FINANCE") || raw.equals("ACCOUNTING")) return "FINANCE";
+        if (raw.equals("PURCHASING")) return "PURCHASING";
         if (raw.equals("EMPLOYEE")) return "EMPLOYEE";
         if (isMatchingSuperUserRole(roleName)) return "SUPERUSER";
         return roleName.trim().toUpperCase();
@@ -265,33 +266,22 @@ public class CurrentUserResolver {
      */
     public boolean hasInventoryManageAccess(HttpServletRequest request) {
         if (isSuperUser(request)) return true;
-        try {
-            String role = resolveCurrentUserRole(request);
-            if (role == null) return false;
-            String normalized = role.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
-            return normalized.equals("ceo") ||
-                   normalized.equals("coo") ||
-                   normalized.equals("inventory");
-        } catch (AccessDeniedException e) {
-            return false;
-        }
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("CEO") ||
+               roles.contains("COO") ||
+               roles.contains("INVENTORY");
     }
 
     /**
-     * Checks if caller has inventory view privileges (System Admin, ADMIN, CEO, COO, Inventory, Purchasing, Supervisor, Finance).
+     * Checks if caller has inventory view privileges (System Admin, ADMIN, CEO, COO, Inventory, Purchasing, Supervisor, Production Supervisor, Finance).
      */
     public boolean hasInventoryViewAccess(HttpServletRequest request) {
         if (hasInventoryManageAccess(request)) return true;
-        try {
-            String role = resolveCurrentUserRole(request);
-            if (role == null) return false;
-            String normalized = role.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
-            return normalized.equals("purchasing") ||
-                   normalized.equals("supervisor") ||
-                   normalized.equals("finance");
-        } catch (AccessDeniedException e) {
-            return false;
-        }
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("PURCHASING") ||
+               roles.contains("SUPERVISOR") ||
+               roles.contains("PRODUCTION_SUPERVISOR") ||
+               roles.contains("FINANCE");
     }
 
     public void requireInventoryManageAccess(HttpServletRequest request, String operationDescription) {
@@ -319,21 +309,37 @@ public class CurrentUserResolver {
     }
 
     /**
+     * Checks if caller has read-only access to the Inventory Item Masterlist
+     * (GET /api/inventory/items and GET /api/inventory/items/{id}).
+     * Allowed: All authenticated roles (strictly read-only on item masterlist, without granting access to other inventory endpoints).
+     */
+    public boolean hasInventoryItemMasterlistReadAccess(HttpServletRequest request) {
+        try {
+            resolveCurrentUserId(request);
+            return true;
+        } catch (AccessDeniedException e) {
+            return false;
+        }
+    }
+
+    public void requireInventoryItemMasterlistReadAccess(HttpServletRequest request, String operationDescription) {
+        try {
+            resolveCurrentUserId(request);
+        } catch (AccessDeniedException e) {
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+        }
+    }
+
+    /**
      * Checks if caller has production scheduling privileges (System Admin, Production Supervisor, Supervisor, CEO, COO).
      */
     public boolean hasProductionScheduleAccess(HttpServletRequest request) {
         if (isSuperUser(request)) return true;
-        try {
-            String role = resolveCurrentUserRole(request);
-            if (role == null) return false;
-            String normalized = role.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
-            return normalized.equals("productionsupervisor") ||
-                   normalized.equals("supervisor") ||
-                   normalized.equals("ceo") ||
-                   normalized.equals("coo");
-        } catch (AccessDeniedException e) {
-            return false;
-        }
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("PRODUCTION_SUPERVISOR") ||
+               roles.contains("SUPERVISOR") ||
+               roles.contains("CEO") ||
+               roles.contains("COO");
     }
 
     public void requireProductionScheduleAccess(HttpServletRequest request, String operationDescription) {
@@ -353,18 +359,12 @@ public class CurrentUserResolver {
      */
     public boolean hasProductionOperateAccess(HttpServletRequest request) {
         if (isSuperUser(request)) return true;
-        try {
-            String role = resolveCurrentUserRole(request);
-            if (role == null) return false;
-            String normalized = role.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
-            return normalized.equals("lineleader") ||
-                   normalized.equals("productionsupervisor") ||
-                   normalized.equals("supervisor") ||
-                   normalized.equals("ceo") ||
-                   normalized.equals("coo");
-        } catch (AccessDeniedException e) {
-            return false;
-        }
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("LINE_LEADER") ||
+               roles.contains("PRODUCTION_SUPERVISOR") ||
+               roles.contains("SUPERVISOR") ||
+               roles.contains("CEO") ||
+               roles.contains("COO");
     }
 
     public void requireProductionOperateAccess(HttpServletRequest request, String operationDescription) {
@@ -384,17 +384,11 @@ public class CurrentUserResolver {
      */
     public boolean hasProductionValidationAccess(HttpServletRequest request) {
         if (isSuperUser(request)) return true;
-        try {
-            String role = resolveCurrentUserRole(request);
-            if (role == null) return false;
-            String normalized = role.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
-            return normalized.equals("productionsupervisor") ||
-                   normalized.equals("supervisor") ||
-                   normalized.equals("ceo") ||
-                   normalized.equals("coo");
-        } catch (AccessDeniedException e) {
-            return false;
-        }
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("PRODUCTION_SUPERVISOR") ||
+               roles.contains("SUPERVISOR") ||
+               roles.contains("CEO") ||
+               roles.contains("COO");
     }
 
     public void requireProductionValidationAccess(HttpServletRequest request, String operationDescription) {
@@ -414,20 +408,10 @@ public class CurrentUserResolver {
      */
     public boolean hasProductionViewAccess(HttpServletRequest request) {
         if (hasProductionOperateAccess(request)) return true;
-        try {
-            String role = resolveCurrentUserRole(request);
-            if (role == null) return false;
-            String normalized = role.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
-            return normalized.equals("qa") ||
-                   normalized.equals("qapersonnel") ||
-                   normalized.equals("qualityassurance") ||
-                   normalized.equals("inventory") ||
-                   normalized.equals("stockcustodian") ||
-                   normalized.equals("custodian") ||
-                   normalized.equals("birdstockcustodian");
-        } catch (AccessDeniedException e) {
-            return false;
-        }
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("QA") ||
+               roles.contains("INVENTORY") ||
+               roles.contains("STOCK_CUSTODIAN");
     }
 
     public void requireProductionViewAccess(HttpServletRequest request, String operationDescription) {
@@ -447,20 +431,12 @@ public class CurrentUserResolver {
      */
     public boolean hasProductionQaAccess(HttpServletRequest request) {
         if (isSuperUser(request)) return true;
-        try {
-            String role = resolveCurrentUserRole(request);
-            if (role == null) return false;
-            String normalized = role.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
-            return normalized.equals("qa") ||
-                   normalized.equals("qapersonnel") ||
-                   normalized.equals("qualityassurance") ||
-                   normalized.equals("productionsupervisor") ||
-                   normalized.equals("supervisor") ||
-                   normalized.equals("ceo") ||
-                   normalized.equals("coo");
-        } catch (AccessDeniedException e) {
-            return false;
-        }
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("QA") ||
+               roles.contains("PRODUCTION_SUPERVISOR") ||
+               roles.contains("SUPERVISOR") ||
+               roles.contains("CEO") ||
+               roles.contains("COO");
     }
 
     public void requireProductionQaAccess(HttpServletRequest request, String operationDescription) {

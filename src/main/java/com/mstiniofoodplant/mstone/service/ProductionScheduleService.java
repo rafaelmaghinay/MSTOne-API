@@ -157,6 +157,12 @@ public class ProductionScheduleService {
             throw new IllegalStateException("Cannot modify a cancelled production schedule");
         }
 
+        ProductionOrder linkedOrder = findLinkedOrder(schedule.getId());
+        ProductionScheduleStatus effectiveStatus = resolveEffectiveStatus(schedule, linkedOrder);
+        if (effectiveStatus == ProductionScheduleStatus.COMPLETED) {
+            throw new IllegalStateException("Cannot modify a completed production schedule");
+        }
+
         if (request.getProductionDate() != null) {
             schedule.setProductionDate(request.getProductionDate());
         }
@@ -192,7 +198,9 @@ public class ProductionScheduleService {
                     .orElseThrow(() -> new IllegalArgumentException("Clean QA not found with ID: " + request.getCleanQaId()));
             schedule.setCleanQa(cleanQa);
         }
-        if (request.getStatus() != null) {
+        if (linkedOrder != null) {
+            schedule.setStatus(ProductionScheduleStatus.fromOrderStatus(linkedOrder.getStatus()));
+        } else if (request.getStatus() != null) {
             schedule.setStatus(request.getStatus());
         }
         if (request.getRemarks() != null) {
@@ -223,7 +231,9 @@ public class ProductionScheduleService {
         recordAuditLog(null, "production_schedules", updated.getId(), "UPDATE", currentEmployee,
                 "Updated production schedule " + updated.getScheduleNumber());
 
-        return finalAssignments != null ? toResponse(updated, finalAssignments) : toResponse(updated);
+        return finalAssignments != null
+                ? toResponse(updated, finalAssignments, linkedOrder)
+                : toResponse(updated, safeFindAssignments(updated.getId()), linkedOrder);
     }
 
     /**
@@ -236,6 +246,12 @@ public class ProductionScheduleService {
 
         ProductionSchedule schedule = scheduleRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Production schedule not found with ID: " + id));
+
+        ProductionOrder linkedOrder = findLinkedOrder(id);
+        if (linkedOrder != null) {
+            throw new IllegalStateException("Cannot cancel a production schedule that already has a generated production order: "
+                    + linkedOrder.getOrderNumber());
+        }
 
         schedule.setStatus(ProductionScheduleStatus.CANCELLED);
         if (reason != null && !reason.trim().isEmpty()) {
@@ -278,8 +294,9 @@ public class ProductionScheduleService {
             UUID cleanQaId,
             HttpServletRequest httpRequest) {
         currentUserResolver.requireProductionViewAccess(httpRequest, "Listing production schedules");
-        return scheduleRepository.findFiltered(status, startDate, endDate, receivingLeaderId, supervisorId, dirtyQaId, cleanQaId).stream()
+        return scheduleRepository.findFiltered(null, startDate, endDate, receivingLeaderId, supervisorId, dirtyQaId, cleanQaId).stream()
                 .map(this::toResponse)
+                .filter(dto -> status == null || dto.getStatus() == status)
                 .collect(Collectors.toList());
     }
 
@@ -297,9 +314,12 @@ public class ProductionScheduleService {
         if (schedule.getStatus() == ProductionScheduleStatus.CANCELLED) {
             throw new IllegalStateException("Cannot generate production order for a cancelled schedule");
         }
+        if (schedule.getStatus() == ProductionScheduleStatus.COMPLETED) {
+            throw new IllegalStateException("Cannot generate production order for a completed schedule");
+        }
 
         List<ProductionOrder> existingOrders = orderRepository.findByScheduleId(scheduleId);
-        if (!existingOrders.isEmpty()) {
+        if (existingOrders != null && !existingOrders.isEmpty()) {
             throw new IllegalStateException("Production order already exists for this schedule: " + existingOrders.get(0).getOrderNumber());
         }
 
@@ -320,13 +340,13 @@ public class ProductionScheduleService {
 
         ProductionOrder savedOrder = orderRepository.save(order);
 
-        schedule.setStatus(ProductionScheduleStatus.IN_PROGRESS);
+        schedule.setStatus(ProductionScheduleStatus.fromOrderStatus(savedOrder.getStatus()));
         scheduleRepository.save(schedule);
 
         recordAuditLog(savedOrder, "production_orders", savedOrder.getId(), "CREATE", currentEmployee,
                 "Generated production order " + savedOrder.getOrderNumber() + " from schedule " + schedule.getScheduleNumber());
 
-        return toResponse(schedule);
+        return toResponse(schedule, safeFindAssignments(schedule.getId()), savedOrder);
     }
 
     private String generateScheduleNumber(int year) {
@@ -720,11 +740,36 @@ public class ProductionScheduleService {
         return (first + " " + last).trim();
     }
 
+    private ProductionOrder findLinkedOrder(UUID scheduleId) {
+        if (scheduleId == null) {
+            return null;
+        }
+        List<ProductionOrder> linkedOrders = orderRepository.findByScheduleId(scheduleId);
+        return (linkedOrders != null && !linkedOrders.isEmpty()) ? linkedOrders.get(0) : null;
+    }
+
+    private ProductionScheduleStatus resolveEffectiveStatus(ProductionSchedule schedule, ProductionOrder linkedOrder) {
+        if (schedule.getStatus() == ProductionScheduleStatus.CANCELLED) {
+            return ProductionScheduleStatus.CANCELLED;
+        }
+        if (linkedOrder != null && linkedOrder.getStatus() != null) {
+            return ProductionScheduleStatus.fromOrderStatus(linkedOrder.getStatus());
+        }
+        return schedule.getStatus();
+    }
+
     public ProductionScheduleResponse toResponse(ProductionSchedule s) {
         return toResponse(s, safeFindAssignments(s.getId()));
     }
 
     public ProductionScheduleResponse toResponse(ProductionSchedule s, List<ProductionScheduleAssignment> assignments) {
+        return toResponse(s, assignments, findLinkedOrder(s.getId()));
+    }
+
+    public ProductionScheduleResponse toResponse(
+            ProductionSchedule s,
+            List<ProductionScheduleAssignment> assignments,
+            ProductionOrder linkedOrder) {
         List<ProductionScheduleAssignment> safeList = assignments != null ? assignments : Collections.emptyList();
         ProductionScheduleResponse dto = new ProductionScheduleResponse();
         dto.setId(s.getId());
@@ -755,7 +800,7 @@ public class ProductionScheduleService {
             dto.setCleanQaName(fullName(s.getCleanQa()));
         }
 
-        dto.setStatus(s.getStatus());
+        dto.setStatus(resolveEffectiveStatus(s, linkedOrder));
         dto.setRemarks(s.getRemarks());
 
         dto.setAssignments(safeList.stream()
@@ -763,11 +808,11 @@ public class ProductionScheduleService {
                 .collect(Collectors.toList()));
         dto.setStaffingSummary(buildStaffingSummary(safeList));
 
-        List<ProductionOrder> linkedOrders = orderRepository.findByScheduleId(s.getId());
-        if (!linkedOrders.isEmpty()) {
+        if (linkedOrder != null) {
             dto.setHasGeneratedOrder(true);
-            dto.setGeneratedOrderId(linkedOrders.get(0).getId());
-            dto.setGeneratedOrderNumber(linkedOrders.get(0).getOrderNumber());
+            dto.setGeneratedOrderId(linkedOrder.getId());
+            dto.setGeneratedOrderNumber(linkedOrder.getOrderNumber());
+            dto.setGeneratedOrderStatus(linkedOrder.getStatus());
         } else {
             dto.setHasGeneratedOrder(false);
         }

@@ -7,6 +7,7 @@ import com.mstiniofoodplant.mstone.dto.production.ProductionOrderReviewResponse;
 import com.mstiniofoodplant.mstone.dto.production.ProductionOrderUpdateRequest;
 import com.mstiniofoodplant.mstone.enums.ProductionOrderStatus;
 import com.mstiniofoodplant.mstone.enums.ProductionReviewAction;
+import com.mstiniofoodplant.mstone.enums.ProductionScheduleStatus;
 import com.mstiniofoodplant.mstone.model.Employees;
 import com.mstiniofoodplant.mstone.model.LiveChickenReceipt;
 import com.mstiniofoodplant.mstone.model.ProductionAuditLog;
@@ -124,6 +125,7 @@ public class ProductionOrderService {
         order.setNotes(request.getNotes());
 
         ProductionOrder saved = orderRepository.save(order);
+        syncScheduleStatusFromOrder(saved);
 
         recordAuditLog(saved, "production_orders", saved.getId(), "CREATE", currentEmployee,
                 "Created production order " + saved.getOrderNumber() + " with target " + saved.getTargetHeads() + " heads.");
@@ -224,6 +226,7 @@ public class ProductionOrderService {
         }
 
         ProductionOrder updated = orderRepository.save(order);
+        syncScheduleStatusFromOrder(updated);
 
         recordAuditLog(updated, "production_orders", updated.getId(), "START", currentEmployee,
                 "Started production operations for order " + updated.getOrderNumber());
@@ -250,6 +253,7 @@ public class ProductionOrderService {
         order.setCompletedAt(LocalDateTime.now());
 
         ProductionOrder updated = orderRepository.save(order);
+        syncScheduleStatusFromOrder(updated);
 
         recordAuditLog(updated, "production_orders", updated.getId(), "COMPLETE", currentEmployee,
                 "Completed physical production activities for order " + updated.getOrderNumber());
@@ -279,6 +283,7 @@ public class ProductionOrderService {
         order.setSubmittedBy(currentEmployee);
 
         ProductionOrder updated = orderRepository.save(order);
+        syncScheduleStatusFromOrder(updated);
 
         ProductionOrderReview review = new ProductionOrderReview(
                 updated,
@@ -320,6 +325,7 @@ public class ProductionOrderService {
 
         order.setStatus(ProductionOrderStatus.RETURNED);
         ProductionOrder updated = orderRepository.save(order);
+        syncScheduleStatusFromOrder(updated);
 
         ProductionOrderReview review = new ProductionOrderReview(
                 updated,
@@ -378,6 +384,7 @@ public class ProductionOrderService {
         order.setValidatedBy(currentEmployee);
 
         ProductionOrder updated = orderRepository.save(order);
+        syncScheduleStatusFromOrder(updated);
 
         ProductionOrderReview review = new ProductionOrderReview(
                 updated,
@@ -435,6 +442,7 @@ public class ProductionOrderService {
         order.setClosedBy(currentEmployee);
 
         ProductionOrder updated = orderRepository.save(order);
+        syncScheduleStatusFromOrder(updated);
 
         ProductionOrderReview review = new ProductionOrderReview(
                 updated,
@@ -473,6 +481,7 @@ public class ProductionOrderService {
         order.setStatus(ProductionOrderStatus.RETURNED);
 
         ProductionOrder updated = orderRepository.save(order);
+        syncScheduleStatusFromOrder(updated);
 
         ProductionOrderReview review = new ProductionOrderReview(
                 updated,
@@ -491,6 +500,21 @@ public class ProductionOrderService {
                 updated.getId() != null ? updated.getId().toString() : null, "PRODUCTION_ORDER");
 
         return toResponse(updated);
+    }
+
+    private void syncScheduleStatusFromOrder(ProductionOrder order) {
+        if (order == null || order.getSchedule() == null || order.getStatus() == null) {
+            return;
+        }
+        ProductionSchedule schedule = order.getSchedule();
+        if (schedule.getStatus() == ProductionScheduleStatus.CANCELLED) {
+            return;
+        }
+        ProductionScheduleStatus targetStatus = ProductionScheduleStatus.fromOrderStatus(order.getStatus());
+        if (schedule.getStatus() != targetStatus) {
+            schedule.setStatus(targetStatus);
+            scheduleRepository.save(schedule);
+        }
     }
 
     private void notifyRoleSafely(String role, String title, String message, String type, String priority, String url, String refId, String refType) {

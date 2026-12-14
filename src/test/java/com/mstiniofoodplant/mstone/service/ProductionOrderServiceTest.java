@@ -5,10 +5,12 @@ import com.mstiniofoodplant.mstone.dto.production.ProductionOrderResponse;
 import com.mstiniofoodplant.mstone.dto.production.ProductionOrderUpdateRequest;
 import com.mstiniofoodplant.mstone.enums.ProductionOrderStatus;
 import com.mstiniofoodplant.mstone.enums.ProductionReviewAction;
+import com.mstiniofoodplant.mstone.enums.ProductionScheduleStatus;
 import com.mstiniofoodplant.mstone.model.Employees;
 import com.mstiniofoodplant.mstone.model.ProductionAuditLog;
 import com.mstiniofoodplant.mstone.model.ProductionOrder;
 import com.mstiniofoodplant.mstone.model.ProductionOrderReview;
+import com.mstiniofoodplant.mstone.model.ProductionSchedule;
 import com.mstiniofoodplant.mstone.repository.EmployeesRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionAuditLogRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionOrderRepository;
@@ -316,5 +318,52 @@ class ProductionOrderServiceTest {
         IllegalStateException validateEx = assertThrows(IllegalStateException.class,
                 () -> orderService.validateOrder(orderId, "Attempting to validate dressed DOA/DAA", request));
         assertTrue(validateEx.getMessage().contains("DOA (20) and DAA (10) birds must not be processed or dressed"));
+    }
+
+    @Test
+    @DisplayName("Order lifecycle transitions synchronize linked production schedule status (CLOSED -> COMPLETED)")
+    void orderLifecycle_SyncsLinkedScheduleStatus() {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(currentUserResolver.isSuperUser(request)).thenReturn(false);
+
+        ProductionSchedule schedule = new ProductionSchedule();
+        schedule.setId(UUID.randomUUID());
+        schedule.setScheduleNumber("SCH-2026-0010");
+        schedule.setStatus(ProductionScheduleStatus.SCHEDULED);
+
+        UUID orderId = UUID.randomUUID();
+        ProductionOrder order = new ProductionOrder();
+        order.setId(orderId);
+        order.setOrderNumber("PROD-2026-0010");
+        order.setSchedule(schedule);
+        order.setTargetHeads(12000);
+        order.setActualHeadsProcessed(12000);
+        order.setLineLeader(lineLeader);
+        order.setSupervisor(supervisor);
+        order.setStatus(ProductionOrderStatus.SCHEDULED);
+
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(ProductionOrder.class))).thenAnswer(i -> i.getArgument(0));
+        when(scheduleRepository.save(any(ProductionSchedule.class))).thenAnswer(i -> i.getArgument(0));
+
+        when(currentUserResolver.resolveCurrentEmployee(request)).thenReturn(lineLeader);
+        orderService.startProduction(orderId, request);
+        assertEquals(ProductionScheduleStatus.IN_PROGRESS, schedule.getStatus());
+
+        orderService.completeProduction(orderId, request);
+        assertEquals(ProductionScheduleStatus.IN_PROGRESS, schedule.getStatus());
+
+        orderService.submitOrder(orderId, "Ready for validation", request);
+        assertEquals(ProductionScheduleStatus.IN_PROGRESS, schedule.getStatus());
+
+        when(currentUserResolver.resolveCurrentEmployee(request)).thenReturn(supervisor);
+        orderService.validateOrder(orderId, "Approved", request);
+        assertEquals(ProductionScheduleStatus.IN_PROGRESS, schedule.getStatus());
+
+        orderService.closeOrder(orderId, "Closed for the day", request);
+        assertEquals(ProductionScheduleStatus.COMPLETED, schedule.getStatus());
+
+        orderService.reopenOrder(orderId, "Adjustment required", request);
+        assertEquals(ProductionScheduleStatus.IN_PROGRESS, schedule.getStatus());
     }
 }

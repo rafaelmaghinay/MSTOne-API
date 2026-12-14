@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.util.Date;
+import java.util.List;
 import java.util.UUID;
 
 @Component
@@ -32,14 +33,31 @@ public class JwtTokenProvider {
     }
 
     public String generateToken(UUID userId, String email) {
+        return generateToken(userId, email, null);
+    }
+
+    public String generateToken(UUID userId, String email, List<String> roles) {
         Date issuedAt = new Date();
         Date expiration = new Date(issuedAt.getTime() + expirationTime);
 
-        return Jwts.builder()
+        var builder = Jwts.builder()
                 .subject(userId.toString())
                 .claim("email", email)
                 .issuedAt(issuedAt)
-                .expiration(expiration)
+                .expiration(expiration);
+
+        if (roles != null && !roles.isEmpty()) {
+            List<String> cleanRoles = roles.stream()
+                    .filter(r -> r != null && !r.isBlank())
+                    .distinct()
+                    .toList();
+            if (!cleanRoles.isEmpty()) {
+                builder.claim("roles", cleanRoles);
+                builder.claim("role", cleanRoles.get(0));
+            }
+        }
+
+        return builder
                 .signWith(signingKey)
                 .compact();
     }

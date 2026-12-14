@@ -387,7 +387,7 @@ public class InventoryController {
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Boolean lowStockOnly) {
         try {
-            currentUserResolver.requireInventoryViewAccess(request, "Listing inventory items");
+            currentUserResolver.requireInventoryItemMasterlistReadAccess(request, "Listing inventory items");
             return ResponseEntity.ok(new ApiResponse(true, "Inventory items retrieved successfully",
                     inventoryService.searchItems(categoryId, trackingType, isActive, search, lowStockOnly)));
         } catch (AccessDeniedException e) {
@@ -400,7 +400,7 @@ public class InventoryController {
             HttpServletRequest request,
             @PathVariable UUID id) {
         try {
-            currentUserResolver.requireInventoryViewAccess(request, "Viewing inventory item");
+            currentUserResolver.requireInventoryItemMasterlistReadAccess(request, "Viewing inventory item");
             return ResponseEntity.ok(new ApiResponse(true, "Inventory item retrieved successfully",
                     inventoryService.getItemById(id)));
         } catch (AccessDeniedException e) {

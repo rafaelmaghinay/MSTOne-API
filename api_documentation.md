@@ -712,8 +712,8 @@ Controller: [`InventoryController.java`](file:///C:/Users/Owner/Desktop/MST%20ON
 #### Item Masterlist & Individual Assets
 | Method | Endpoint | Description | Request / Params | Access |
 |---|---|---|---|---|
-| `GET` | `/api/inventory/items` | Search item masterlist with stock aggregation | `?categoryId=...&trackingType=...&isActive=...&search=...&lowStockOnly=true` | All authorized |
-| `GET` | `/api/inventory/items/{id}` | Get single item with on-hand & reserved stock | None | All authorized |
+| `GET` | `/api/inventory/items` | Search item masterlist with stock aggregation | `?categoryId=...&trackingType=...&isActive=...&search=...&lowStockOnly=true` | All authenticated roles *(read-only)* |
+| `GET` | `/api/inventory/items/{id}` | Get single item with on-hand & reserved stock | None | All authenticated roles *(read-only)* |
 | `POST` | `/api/inventory/items` | Create new item SKU | `ItemCreateRequest` *(auto-generates `item_code` if omitted)* | Inventory, CEO, COO, Dev |
 | `PUT` | `/api/inventory/items/{id}` | Update item details | `ItemUpdateRequest` | Inventory, CEO, COO, Dev |
 | `DELETE`| `/api/inventory/items/{id}` | Deactivate item | None | Inventory, CEO, COO, Dev |

@@ -184,4 +184,68 @@ class CurrentUserResolverTest {
                 currentUserResolver.requirePrivilegedAccess(mockRequest, "Admin Action"));
         assertTrue(exception.getMessage().contains("Your role (Employee) does not have permission"));
     }
+
+    @Test
+    void multiRoleUser_SecondRoleGrantsInventoryAndProductionAccess() {
+        when(mockRequest.getHeader("Authorization")).thenReturn("Bearer " + validToken);
+        when(jwtTokenProvider.validateToken(validToken)).thenReturn(true);
+        when(jwtTokenProvider.getUserIdFromToken(validToken)).thenReturn(userId);
+
+        User_Roles ur1 = new User_Roles();
+        ur1.setUserId(userId);
+        ur1.setRoleId(10L);
+        User_Roles ur2 = new User_Roles();
+        ur2.setUserId(userId);
+        ur2.setRoleId(20L);
+
+        Roles employeeRole = new Roles();
+        employeeRole.setId(10L);
+        employeeRole.setRoleName("Inventory");
+
+        Roles qaRole = new Roles();
+        qaRole.setId(20L);
+        qaRole.setRoleName("QA Personnel");
+
+        when(userRolesRepository.findAllByUserId(userId)).thenReturn(List.of(ur1, ur2));
+        when(rolesRepository.findById(10L)).thenReturn(Optional.of(employeeRole));
+        when(rolesRepository.findById(20L)).thenReturn(Optional.of(qaRole));
+
+        assertTrue(currentUserResolver.hasInventoryManageAccess(mockRequest));
+        assertTrue(currentUserResolver.hasInventoryViewAccess(mockRequest));
+        assertTrue(currentUserResolver.hasProductionQaAccess(mockRequest));
+        assertTrue(currentUserResolver.hasProductionViewAccess(mockRequest));
+        assertFalse(currentUserResolver.hasProductionScheduleAccess(mockRequest));
+    }
+
+    @Test
+    void multiRoleUser_SecondRoleSupervisorGrantsScheduleValidationAndInventoryViewAccess() {
+        when(mockRequest.getHeader("Authorization")).thenReturn("Bearer " + validToken);
+        when(jwtTokenProvider.validateToken(validToken)).thenReturn(true);
+        when(jwtTokenProvider.getUserIdFromToken(validToken)).thenReturn(userId);
+
+        User_Roles ur1 = new User_Roles();
+        ur1.setUserId(userId);
+        ur1.setRoleId(30L);
+        User_Roles ur2 = new User_Roles();
+        ur2.setUserId(userId);
+        ur2.setRoleId(40L);
+
+        Roles lineLeaderRole = new Roles();
+        lineLeaderRole.setId(30L);
+        lineLeaderRole.setRoleName("Line Leader");
+
+        Roles supervisorRole = new Roles();
+        supervisorRole.setId(40L);
+        supervisorRole.setRoleName("Production Supervisor");
+
+        when(userRolesRepository.findAllByUserId(userId)).thenReturn(List.of(ur1, ur2));
+        when(rolesRepository.findById(30L)).thenReturn(Optional.of(lineLeaderRole));
+        when(rolesRepository.findById(40L)).thenReturn(Optional.of(supervisorRole));
+
+        assertTrue(currentUserResolver.hasProductionOperateAccess(mockRequest));
+        assertTrue(currentUserResolver.hasProductionScheduleAccess(mockRequest));
+        assertTrue(currentUserResolver.hasProductionValidationAccess(mockRequest));
+        assertTrue(currentUserResolver.hasProductionQaAccess(mockRequest));
+        assertTrue(currentUserResolver.hasInventoryViewAccess(mockRequest));
+    }
 }

@@ -261,12 +261,87 @@ class ProductionScheduleServiceTest {
         ProductionScheduleResponse response = scheduleService.generateProductionOrderFromSchedule(scheduleId, request);
 
         assertNotNull(response);
-        assertEquals(ProductionScheduleStatus.IN_PROGRESS, schedule.getStatus());
+        assertEquals(ProductionScheduleStatus.SCHEDULED, schedule.getStatus());
+        assertEquals(ProductionScheduleStatus.SCHEDULED, response.getStatus());
+        assertTrue(response.isHasGeneratedOrder());
+        assertNotNull(response.getGeneratedOrderId());
+        assertEquals("PROD-2026-0001", response.getGeneratedOrderNumber());
+        assertEquals(ProductionOrderStatus.SCHEDULED, response.getGeneratedOrderStatus());
         assertEquals(receivingLeaderId, response.getReceivingLeaderId());
         assertEquals(dirtyQaId, response.getDirtyQaId());
         assertEquals(cleanQaId, response.getCleanQaId());
         verify(orderRepository).save(any(ProductionOrder.class));
         verify(auditLogRepository).save(any(ProductionAuditLog.class));
+    }
+
+    @Test
+    @DisplayName("Schedule status derives from linked production order status (CLOSED -> COMPLETED)")
+    void getSchedules_DerivesStatusFromLinkedOrder() {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+
+        UUID closedSchedId = UUID.randomUUID();
+        ProductionSchedule closedSched = new ProductionSchedule();
+        closedSched.setId(closedSchedId);
+        closedSched.setScheduleNumber("SCH-2026-0001");
+        closedSched.setStatus(ProductionScheduleStatus.IN_PROGRESS); // stale DB status before sync
+
+        ProductionOrder closedOrder = new ProductionOrder();
+        closedOrder.setId(UUID.randomUUID());
+        closedOrder.setOrderNumber("PROD-2026-0001");
+        closedOrder.setStatus(ProductionOrderStatus.CLOSED);
+
+        UUID activeSchedId = UUID.randomUUID();
+        ProductionSchedule activeSched = new ProductionSchedule();
+        activeSched.setId(activeSchedId);
+        activeSched.setScheduleNumber("SCH-2026-0002");
+        activeSched.setStatus(ProductionScheduleStatus.SCHEDULED);
+
+        ProductionOrder validatedOrder = new ProductionOrder();
+        validatedOrder.setId(UUID.randomUUID());
+        validatedOrder.setOrderNumber("PROD-2026-0002");
+        validatedOrder.setStatus(ProductionOrderStatus.VALIDATED);
+
+        when(scheduleRepository.findFiltered(null, null, null, null, null, null, null))
+                .thenReturn(List.of(closedSched, activeSched));
+        when(orderRepository.findByScheduleId(closedSchedId)).thenReturn(List.of(closedOrder));
+        when(orderRepository.findByScheduleId(activeSchedId)).thenReturn(List.of(validatedOrder));
+
+        List<ProductionScheduleResponse> all = scheduleService.getSchedules(null, null, null, null, null, null, null, request);
+        assertEquals(2, all.size());
+        assertEquals(ProductionScheduleStatus.COMPLETED, all.get(0).getStatus());
+        assertEquals(ProductionOrderStatus.CLOSED, all.get(0).getGeneratedOrderStatus());
+        assertTrue(all.get(0).isHasGeneratedOrder());
+        assertEquals(ProductionScheduleStatus.IN_PROGRESS, all.get(1).getStatus());
+        assertEquals(ProductionOrderStatus.VALIDATED, all.get(1).getGeneratedOrderStatus());
+
+        List<ProductionScheduleResponse> completedOnly = scheduleService.getSchedules(
+                ProductionScheduleStatus.COMPLETED, null, null, null, null, null, null, request);
+        assertEquals(1, completedOnly.size());
+        assertEquals(closedSchedId, completedOnly.get(0).getId());
+    }
+
+    @Test
+    @DisplayName("Cancel schedule fails if production order was already generated")
+    void cancelSchedule_FailsWhenOrderAlreadyGenerated() {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        UUID scheduleId = UUID.randomUUID();
+
+        ProductionSchedule schedule = new ProductionSchedule();
+        schedule.setId(scheduleId);
+        schedule.setScheduleNumber("SCH-2026-0003");
+        schedule.setStatus(ProductionScheduleStatus.SCHEDULED);
+
+        ProductionOrder existingOrder = new ProductionOrder();
+        existingOrder.setId(UUID.randomUUID());
+        existingOrder.setOrderNumber("PROD-2026-0003");
+        existingOrder.setStatus(ProductionOrderStatus.SCHEDULED);
+
+        when(scheduleRepository.findById(scheduleId)).thenReturn(Optional.of(schedule));
+        when(orderRepository.findByScheduleId(scheduleId)).thenReturn(List.of(existingOrder));
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> scheduleService.cancelSchedule(scheduleId, "No longer needed", request));
+        assertTrue(ex.getMessage().contains("already has a generated production order"));
     }
 
     @Test
