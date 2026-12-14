@@ -1,17 +1,28 @@
 package com.mstiniofoodplant.mstone.service;
 
+import com.mstiniofoodplant.mstone.dto.production.ProductionScheduleAssignmentRequest;
+import com.mstiniofoodplant.mstone.dto.production.ProductionScheduleAssignmentResponse;
 import com.mstiniofoodplant.mstone.dto.production.ProductionScheduleCreateRequest;
 import com.mstiniofoodplant.mstone.dto.production.ProductionScheduleResponse;
+import com.mstiniofoodplant.mstone.dto.production.ProductionScheduleRosterResponse;
+import com.mstiniofoodplant.mstone.dto.production.ProductionScheduleStaffingSummaryDto;
+import com.mstiniofoodplant.mstone.dto.production.ProductionScheduleStationRosterDto;
+import com.mstiniofoodplant.mstone.dto.production.ProductionScheduleStationSpecDto;
 import com.mstiniofoodplant.mstone.dto.production.ProductionScheduleUpdateRequest;
+import com.mstiniofoodplant.mstone.enums.Gender;
+import com.mstiniofoodplant.mstone.enums.ProductionArea;
 import com.mstiniofoodplant.mstone.enums.ProductionOrderStatus;
+import com.mstiniofoodplant.mstone.enums.ProductionScheduleStation;
 import com.mstiniofoodplant.mstone.enums.ProductionScheduleStatus;
 import com.mstiniofoodplant.mstone.model.Employees;
 import com.mstiniofoodplant.mstone.model.ProductionAuditLog;
 import com.mstiniofoodplant.mstone.model.ProductionOrder;
 import com.mstiniofoodplant.mstone.model.ProductionSchedule;
+import com.mstiniofoodplant.mstone.model.ProductionScheduleAssignment;
 import com.mstiniofoodplant.mstone.repository.EmployeesRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionAuditLogRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionOrderRepository;
+import com.mstiniofoodplant.mstone.repository.ProductionScheduleAssignmentRepository;
 import com.mstiniofoodplant.mstone.repository.ProductionScheduleRepository;
 import com.mstiniofoodplant.mstone.security.CurrentUserResolver;
 import jakarta.servlet.http.HttpServletRequest;
@@ -20,8 +31,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -32,6 +50,7 @@ public class ProductionScheduleService {
     private final ProductionOrderRepository orderRepository;
     private final ProductionAuditLogRepository auditLogRepository;
     private final EmployeesRepository employeesRepository;
+    private final ProductionScheduleAssignmentRepository assignmentRepository;
     private final CurrentUserResolver currentUserResolver;
 
     public ProductionScheduleService(
@@ -39,11 +58,13 @@ public class ProductionScheduleService {
             ProductionOrderRepository orderRepository,
             ProductionAuditLogRepository auditLogRepository,
             EmployeesRepository employeesRepository,
+            ProductionScheduleAssignmentRepository assignmentRepository,
             CurrentUserResolver currentUserResolver) {
         this.scheduleRepository = scheduleRepository;
         this.orderRepository = orderRepository;
         this.auditLogRepository = auditLogRepository;
         this.employeesRepository = employeesRepository;
+        this.assignmentRepository = assignmentRepository;
         this.currentUserResolver = currentUserResolver;
     }
 
@@ -63,11 +84,27 @@ public class ProductionScheduleService {
             supervisor = currentEmployee;
         }
 
-        Employees lineLeader = null;
-        if (request.getLineLeaderId() != null) {
-            lineLeader = employeesRepository.findById(request.getLineLeaderId())
-                    .orElseThrow(() -> new IllegalArgumentException("Line Leader not found with ID: " + request.getLineLeaderId()));
+        Employees receivingLeader = null;
+        if (request.getReceivingLeaderId() != null) {
+            receivingLeader = employeesRepository.findById(request.getReceivingLeaderId())
+                    .orElseThrow(() -> new IllegalArgumentException("Receiving Leader not found with ID: " + request.getReceivingLeaderId()));
         }
+
+        Employees dirtyQa = null;
+        if (request.getDirtyQaId() != null) {
+            dirtyQa = employeesRepository.findById(request.getDirtyQaId())
+                    .orElseThrow(() -> new IllegalArgumentException("Dirty QA not found with ID: " + request.getDirtyQaId()));
+        }
+
+        Employees cleanQa = null;
+        if (request.getCleanQaId() != null) {
+            cleanQa = employeesRepository.findById(request.getCleanQaId())
+                    .orElseThrow(() -> new IllegalArgumentException("Clean QA not found with ID: " + request.getCleanQaId()));
+        }
+
+        List<ResolvedAssignment> resolvedAssignments = request.getAssignments() != null
+                ? validateAndResolveAssignments(request.getAssignments())
+                : Collections.emptyList();
 
         int year = request.getProductionDate() != null ? request.getProductionDate().getYear() : LocalDate.now().getYear();
         String scheduleNumber = generateScheduleNumber(year);
@@ -79,19 +116,30 @@ public class ProductionScheduleService {
         schedule.setPlannedStart(request.getPlannedStart());
         schedule.setPlannedEnd(request.getPlannedEnd());
         schedule.setProductionLine(request.getProductionLine() != null ? request.getProductionLine() : "Line 1");
-        schedule.setLineLeader(lineLeader);
+        schedule.setReceivingLeader(receivingLeader);
         schedule.setSupervisor(supervisor);
+        schedule.setDirtyQa(dirtyQa);
+        schedule.setCleanQa(cleanQa);
         schedule.setStatus(ProductionScheduleStatus.SCHEDULED);
         schedule.setRemarks(request.getRemarks());
         schedule.setCreatedBy(currentEmployee);
 
         ProductionSchedule saved = scheduleRepository.save(schedule);
 
+        List<ProductionScheduleAssignment> savedAssignments = Collections.emptyList();
+        if (!resolvedAssignments.isEmpty()) {
+            List<ProductionScheduleAssignment> entities = resolvedAssignments.stream()
+                    .map(ra -> new ProductionScheduleAssignment(saved, ra.station, ra.employee))
+                    .collect(Collectors.toList());
+            savedAssignments = assignmentRepository.saveAll(entities);
+        }
+
         // Audit log
         recordAuditLog(null, "production_schedules", saved.getId(), "CREATE", currentEmployee,
-                "Created production schedule " + saved.getScheduleNumber() + " with target " + saved.getTargetHeads() + " heads.");
+                "Created production schedule " + saved.getScheduleNumber() + " with target " + saved.getTargetHeads()
+                        + " heads and " + savedAssignments.size() + " area member assignment(s).");
 
-        return toResponse(saved);
+        return toResponse(saved, savedAssignments);
     }
 
     /**
@@ -124,15 +172,25 @@ public class ProductionScheduleService {
         if (request.getProductionLine() != null) {
             schedule.setProductionLine(request.getProductionLine());
         }
-        if (request.getLineLeaderId() != null) {
-            Employees lineLeader = employeesRepository.findById(request.getLineLeaderId())
-                    .orElseThrow(() -> new IllegalArgumentException("Line Leader not found with ID: " + request.getLineLeaderId()));
-            schedule.setLineLeader(lineLeader);
+        if (request.getReceivingLeaderId() != null) {
+            Employees receivingLeader = employeesRepository.findById(request.getReceivingLeaderId())
+                    .orElseThrow(() -> new IllegalArgumentException("Receiving Leader not found with ID: " + request.getReceivingLeaderId()));
+            schedule.setReceivingLeader(receivingLeader);
         }
         if (request.getSupervisorId() != null) {
             Employees supervisor = employeesRepository.findById(request.getSupervisorId())
                     .orElseThrow(() -> new IllegalArgumentException("Supervisor not found with ID: " + request.getSupervisorId()));
             schedule.setSupervisor(supervisor);
+        }
+        if (request.getDirtyQaId() != null) {
+            Employees dirtyQa = employeesRepository.findById(request.getDirtyQaId())
+                    .orElseThrow(() -> new IllegalArgumentException("Dirty QA not found with ID: " + request.getDirtyQaId()));
+            schedule.setDirtyQa(dirtyQa);
+        }
+        if (request.getCleanQaId() != null) {
+            Employees cleanQa = employeesRepository.findById(request.getCleanQaId())
+                    .orElseThrow(() -> new IllegalArgumentException("Clean QA not found with ID: " + request.getCleanQaId()));
+            schedule.setCleanQa(cleanQa);
         }
         if (request.getStatus() != null) {
             schedule.setStatus(request.getStatus());
@@ -141,12 +199,31 @@ public class ProductionScheduleService {
             schedule.setRemarks(request.getRemarks());
         }
 
+        List<ResolvedAssignment> resolvedAssignments = null;
+        if (request.getAssignments() != null) {
+            resolvedAssignments = validateAndResolveAssignments(request.getAssignments());
+        }
+
         ProductionSchedule updated = scheduleRepository.save(schedule);
+
+        List<ProductionScheduleAssignment> finalAssignments = null;
+        if (resolvedAssignments != null) {
+            assignmentRepository.deleteByScheduleId(updated.getId());
+            assignmentRepository.flush();
+            if (!resolvedAssignments.isEmpty()) {
+                List<ProductionScheduleAssignment> entities = resolvedAssignments.stream()
+                        .map(ra -> new ProductionScheduleAssignment(updated, ra.station, ra.employee))
+                        .collect(Collectors.toList());
+                finalAssignments = assignmentRepository.saveAll(entities);
+            } else {
+                finalAssignments = Collections.emptyList();
+            }
+        }
 
         recordAuditLog(null, "production_schedules", updated.getId(), "UPDATE", currentEmployee,
                 "Updated production schedule " + updated.getScheduleNumber());
 
-        return toResponse(updated);
+        return finalAssignments != null ? toResponse(updated, finalAssignments) : toResponse(updated);
     }
 
     /**
@@ -195,11 +272,13 @@ public class ProductionScheduleService {
             ProductionScheduleStatus status,
             LocalDate startDate,
             LocalDate endDate,
-            UUID lineLeaderId,
+            UUID receivingLeaderId,
             UUID supervisorId,
+            UUID dirtyQaId,
+            UUID cleanQaId,
             HttpServletRequest httpRequest) {
         currentUserResolver.requireProductionViewAccess(httpRequest, "Listing production schedules");
-        return scheduleRepository.findFiltered(status, startDate, endDate, lineLeaderId, supervisorId).stream()
+        return scheduleRepository.findFiltered(status, startDate, endDate, receivingLeaderId, supervisorId, dirtyQaId, cleanQaId).stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
     }
@@ -234,7 +313,7 @@ public class ProductionScheduleService {
         order.setProductionLine(schedule.getProductionLine());
         order.setTargetHeads(schedule.getTargetHeads());
         order.setActualHeadsProcessed(0);
-        order.setLineLeader(schedule.getLineLeader());
+        order.setLineLeader(schedule.getReceivingLeader());
         order.setSupervisor(schedule.getSupervisor());
         order.setStatus(ProductionOrderStatus.SCHEDULED);
         order.setNotes("Generated automatically from schedule " + schedule.getScheduleNumber());
@@ -304,7 +383,349 @@ public class ProductionScheduleService {
         auditLogRepository.save(log);
     }
 
+    /**
+     * Returns all Dirty Area and Clean Area station definitions with required headcounts and gender rules.
+     */
+    @Transactional(readOnly = true)
+    public List<ProductionScheduleStationSpecDto> getStationSpecifications(HttpServletRequest httpRequest) {
+        currentUserResolver.requireProductionViewAccess(httpRequest, "Viewing production schedule stations");
+        return Arrays.stream(ProductionScheduleStation.values())
+                .map(ProductionScheduleStationSpecDto::from)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Returns the full Dirty Area and Clean Area staffing roster for a schedule.
+     */
+    @Transactional(readOnly = true)
+    public ProductionScheduleRosterResponse getScheduleRoster(UUID scheduleId, HttpServletRequest httpRequest) {
+        currentUserResolver.requireProductionViewAccess(httpRequest, "Viewing production schedule assignments");
+        ProductionSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new NoSuchElementException("Production schedule not found with ID: " + scheduleId));
+        List<ProductionScheduleAssignment> assignments = safeFindAssignments(schedule.getId());
+        return toRosterResponse(schedule, assignments);
+    }
+
+    /**
+     * Replaces all Dirty/Clean Area member assignments for a production schedule.
+     */
+    @Transactional
+    public ProductionScheduleRosterResponse replaceScheduleAssignments(
+            UUID scheduleId,
+            List<ProductionScheduleAssignmentRequest> requests,
+            HttpServletRequest httpRequest) {
+        currentUserResolver.requireProductionScheduleAccess(httpRequest, "Updating production schedule assignments");
+        Employees currentEmployee = resolveEmployeeSilently(httpRequest);
+
+        ProductionSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new NoSuchElementException("Production schedule not found with ID: " + scheduleId));
+
+        if (schedule.getStatus() == ProductionScheduleStatus.CANCELLED) {
+            throw new IllegalStateException("Cannot modify assignments of a cancelled production schedule");
+        }
+
+        List<ResolvedAssignment> resolved = requests != null
+                ? validateAndResolveAssignments(requests)
+                : Collections.emptyList();
+
+        assignmentRepository.deleteByScheduleId(schedule.getId());
+        assignmentRepository.flush();
+
+        List<ProductionScheduleAssignment> saved = Collections.emptyList();
+        if (!resolved.isEmpty()) {
+            List<ProductionScheduleAssignment> entities = resolved.stream()
+                    .map(ra -> new ProductionScheduleAssignment(schedule, ra.station, ra.employee))
+                    .collect(Collectors.toList());
+            saved = assignmentRepository.saveAll(entities);
+        }
+
+        recordAuditLog(null, "production_schedules", schedule.getId(), "UPDATE_ASSIGNMENTS", currentEmployee,
+                "Updated area member roster for schedule " + schedule.getScheduleNumber()
+                        + " (" + saved.size() + " assigned)");
+
+        return toRosterResponse(schedule, saved);
+    }
+
+    /**
+     * Adds a single Dirty/Clean Area member assignment to a production schedule.
+     */
+    @Transactional
+    public ProductionScheduleRosterResponse addScheduleAssignment(
+            UUID scheduleId,
+            ProductionScheduleAssignmentRequest request,
+            HttpServletRequest httpRequest) {
+        currentUserResolver.requireProductionScheduleAccess(httpRequest, "Adding production schedule assignment");
+        Employees currentEmployee = resolveEmployeeSilently(httpRequest);
+
+        ProductionSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new NoSuchElementException("Production schedule not found with ID: " + scheduleId));
+
+        if (schedule.getStatus() == ProductionScheduleStatus.CANCELLED) {
+            throw new IllegalStateException("Cannot modify assignments of a cancelled production schedule");
+        }
+
+        if (request == null || request.getStation() == null || request.getEmployeeId() == null) {
+            throw new IllegalArgumentException("Both station and employeeId are required");
+        }
+
+        Employees employee = employeesRepository.findById(request.getEmployeeId())
+                .orElseThrow(() -> new IllegalArgumentException("Employee not found with ID: " + request.getEmployeeId()));
+
+        List<ProductionScheduleAssignment> existing = new ArrayList<>(safeFindAssignments(schedule.getId()));
+        List<ResolvedAssignment> combined = new ArrayList<>(existing.size() + 1);
+        for (ProductionScheduleAssignment a : existing) {
+            combined.add(new ResolvedAssignment(a.getStation(), a.getEmployee()));
+        }
+        combined.add(new ResolvedAssignment(request.getStation(), employee));
+
+        validateResolvedAssignments(combined);
+
+        ProductionScheduleAssignment saved = assignmentRepository.save(
+                new ProductionScheduleAssignment(schedule, request.getStation(), employee));
+        existing.add(saved);
+
+        recordAuditLog(null, "production_schedules", schedule.getId(), "ADD_ASSIGNMENT", currentEmployee,
+                "Assigned " + fullName(employee) + " to " + request.getStation().getLabel()
+                        + " on schedule " + schedule.getScheduleNumber());
+
+        return toRosterResponse(schedule, existing);
+    }
+
+    /**
+     * Removes a single member assignment from a production schedule.
+     */
+    @Transactional
+    public ProductionScheduleRosterResponse removeScheduleAssignment(
+            UUID scheduleId,
+            UUID assignmentId,
+            HttpServletRequest httpRequest) {
+        currentUserResolver.requireProductionScheduleAccess(httpRequest, "Removing production schedule assignment");
+        Employees currentEmployee = resolveEmployeeSilently(httpRequest);
+
+        ProductionSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new NoSuchElementException("Production schedule not found with ID: " + scheduleId));
+
+        if (schedule.getStatus() == ProductionScheduleStatus.CANCELLED) {
+            throw new IllegalStateException("Cannot modify assignments of a cancelled production schedule");
+        }
+
+        ProductionScheduleAssignment assignment = assignmentRepository.findByIdAndScheduleId(assignmentId, scheduleId)
+                .orElseThrow(() -> new NoSuchElementException("Assignment not found with ID: " + assignmentId));
+
+        String empName = assignment.getEmployee() != null ? fullName(assignment.getEmployee()) : "Unknown";
+        String stationLabel = assignment.getStation() != null ? assignment.getStation().getLabel() : "Unknown";
+
+        assignmentRepository.delete(assignment);
+        assignmentRepository.flush();
+
+        recordAuditLog(null, "production_schedules", schedule.getId(), "REMOVE_ASSIGNMENT", currentEmployee,
+                "Removed " + empName + " from " + stationLabel + " on schedule " + schedule.getScheduleNumber());
+
+        List<ProductionScheduleAssignment> remaining = safeFindAssignments(schedule.getId());
+        return toRosterResponse(schedule, remaining);
+    }
+
+    private List<ResolvedAssignment> validateAndResolveAssignments(List<ProductionScheduleAssignmentRequest> requests) {
+        if (requests == null || requests.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<ResolvedAssignment> resolved = new ArrayList<>(requests.size());
+        for (ProductionScheduleAssignmentRequest req : requests) {
+            if (req == null || req.getStation() == null) {
+                throw new IllegalArgumentException("Station is required for every schedule assignment");
+            }
+            if (req.getEmployeeId() == null) {
+                throw new IllegalArgumentException("Employee ID is required for station: " + req.getStation().getLabel());
+            }
+            Employees employee = employeesRepository.findById(req.getEmployeeId())
+                    .orElseThrow(() -> new IllegalArgumentException("Employee not found with ID: " + req.getEmployeeId()));
+            resolved.add(new ResolvedAssignment(req.getStation(), employee));
+        }
+        validateResolvedAssignments(resolved);
+        return resolved;
+    }
+
+    private void validateResolvedAssignments(List<ResolvedAssignment> resolved) {
+        Set<UUID> seenEmployees = new HashSet<>();
+        Map<ProductionScheduleStation, List<Employees>> byStation = new EnumMap<>(ProductionScheduleStation.class);
+
+        for (ResolvedAssignment item : resolved) {
+            UUID empId = item.employee.getId();
+            if (!seenEmployees.add(empId)) {
+                throw new IllegalArgumentException(
+                        "Employee " + fullName(item.employee) + " (" + empId + ") cannot be assigned to multiple stations in the same schedule");
+            }
+            byStation.computeIfAbsent(item.station, k -> new ArrayList<>()).add(item.employee);
+        }
+
+        for (Map.Entry<ProductionScheduleStation, List<Employees>> entry : byStation.entrySet()) {
+            ProductionScheduleStation station = entry.getKey();
+            List<Employees> assigned = entry.getValue();
+
+            if (assigned.size() > station.getRequiredCount()) {
+                throw new IllegalArgumentException(
+                        station.getLabel() + " allows at most " + station.getRequiredCount()
+                                + " employee(s), but " + assigned.size() + " were assigned");
+            }
+
+            int maleCount = 0;
+            int femaleCount = 0;
+            for (Employees emp : assigned) {
+                if (emp.getGender() == Gender.MALE) {
+                    maleCount++;
+                } else if (emp.getGender() == Gender.FEMALE) {
+                    femaleCount++;
+                }
+            }
+
+            int remainingSlots = station.getRequiredCount() - assigned.size();
+
+            if (station.getMinMale() > 0 && (maleCount + remainingSlots) < station.getMinMale()) {
+                if (station.getMinMale() == station.getRequiredCount()) {
+                    Employees invalid = assigned.stream()
+                            .filter(e -> e.getGender() != Gender.MALE)
+                            .findFirst()
+                            .orElse(assigned.get(0));
+                    String genderLabel = invalid.getGender() != null ? invalid.getGender().name() : "UNSET";
+                    throw new IllegalArgumentException(
+                            station.getLabel() + " requires MALE employees only. Employee "
+                                    + fullName(invalid) + " has gender: " + genderLabel);
+                }
+                throw new IllegalArgumentException(
+                        station.getLabel() + " requires at least " + station.getMinMale()
+                                + " MALE employee(s) out of " + station.getRequiredCount()
+                                + " (assigned: " + assigned.size() + ", male: " + maleCount + ")");
+            }
+
+            if (station.getMinFemale() > 0 && (femaleCount + remainingSlots) < station.getMinFemale()) {
+                if (station.getMinFemale() == station.getRequiredCount()) {
+                    Employees invalid = assigned.stream()
+                            .filter(e -> e.getGender() != Gender.FEMALE)
+                            .findFirst()
+                            .orElse(assigned.get(0));
+                    String genderLabel = invalid.getGender() != null ? invalid.getGender().name() : "UNSET";
+                    throw new IllegalArgumentException(
+                            station.getLabel() + " requires FEMALE employees only. Employee "
+                                    + fullName(invalid) + " has gender: " + genderLabel);
+                }
+                throw new IllegalArgumentException(
+                        station.getLabel() + " requires at least " + station.getMinFemale()
+                                + " FEMALE employee(s) out of " + station.getRequiredCount()
+                                + " (assigned: " + assigned.size() + ", female: " + femaleCount + ")");
+            }
+        }
+    }
+
+    private List<ProductionScheduleAssignment> safeFindAssignments(UUID scheduleId) {
+        if (scheduleId == null) {
+            return Collections.emptyList();
+        }
+        List<ProductionScheduleAssignment> list = assignmentRepository
+                .findByScheduleIdOrderByAreaAscStationAscCreatedAtAsc(scheduleId);
+        return list != null ? list : Collections.emptyList();
+    }
+
+    private ProductionScheduleRosterResponse toRosterResponse(
+            ProductionSchedule schedule,
+            List<ProductionScheduleAssignment> assignments) {
+        Map<ProductionScheduleStation, List<ProductionScheduleAssignmentResponse>> grouped = new EnumMap<>(ProductionScheduleStation.class);
+        for (ProductionScheduleAssignment a : assignments) {
+            grouped.computeIfAbsent(a.getStation(), k -> new ArrayList<>()).add(toAssignmentResponse(a));
+        }
+
+        List<ProductionScheduleStationRosterDto> dirtyStations = new ArrayList<>();
+        List<ProductionScheduleStationRosterDto> cleanStations = new ArrayList<>();
+
+        for (ProductionScheduleStation station : ProductionScheduleStation.values()) {
+            List<ProductionScheduleAssignmentResponse> members = grouped.getOrDefault(station, Collections.emptyList());
+            ProductionScheduleStationRosterDto stationDto = new ProductionScheduleStationRosterDto();
+            stationDto.setArea(station.getArea());
+            stationDto.setStation(station);
+            stationDto.setLabel(station.getLabel());
+            stationDto.setRequiredCount(station.getRequiredCount());
+            stationDto.setAssignedCount(members.size());
+            stationDto.setRemainingCount(Math.max(0, station.getRequiredCount() - members.size()));
+            stationDto.setMinMale(station.getMinMale());
+            stationDto.setMinFemale(station.getMinFemale());
+            stationDto.setGenderRequirement(station.getGenderRequirement());
+            stationDto.setComplete(members.size() == station.getRequiredCount());
+            stationDto.setMembers(members);
+
+            if (station.getArea() == ProductionArea.DIRTY_AREA) {
+                dirtyStations.add(stationDto);
+            } else {
+                cleanStations.add(stationDto);
+            }
+        }
+
+        ProductionScheduleRosterResponse response = new ProductionScheduleRosterResponse();
+        response.setScheduleId(schedule.getId());
+        response.setScheduleNumber(schedule.getScheduleNumber());
+        response.setStaffingSummary(buildStaffingSummary(assignments));
+        response.setDirtyArea(dirtyStations);
+        response.setCleanArea(cleanStations);
+        return response;
+    }
+
+    private ProductionScheduleStaffingSummaryDto buildStaffingSummary(List<ProductionScheduleAssignment> assignments) {
+        int dirtyAssigned = 0;
+        int cleanAssigned = 0;
+        for (ProductionScheduleAssignment a : assignments) {
+            ProductionArea area = a.getArea() != null ? a.getArea() : (a.getStation() != null ? a.getStation().getArea() : null);
+            if (area == ProductionArea.DIRTY_AREA) {
+                dirtyAssigned++;
+            } else if (area == ProductionArea.CLEAN_AREA) {
+                cleanAssigned++;
+            }
+        }
+        int dirtyRequired = ProductionScheduleStation.totalRequiredForArea(ProductionArea.DIRTY_AREA);
+        int cleanRequired = ProductionScheduleStation.totalRequiredForArea(ProductionArea.CLEAN_AREA);
+        int totalRequired = dirtyRequired + cleanRequired;
+        int totalAssigned = dirtyAssigned + cleanAssigned;
+
+        ProductionScheduleStaffingSummaryDto summary = new ProductionScheduleStaffingSummaryDto();
+        summary.setDirtyAreaAssigned(dirtyAssigned);
+        summary.setDirtyAreaRequired(dirtyRequired);
+        summary.setCleanAreaAssigned(cleanAssigned);
+        summary.setCleanAreaRequired(cleanRequired);
+        summary.setTotalAssigned(totalAssigned);
+        summary.setTotalRequired(totalRequired);
+        summary.setFullyStaffed(totalAssigned == totalRequired);
+        return summary;
+    }
+
+    private ProductionScheduleAssignmentResponse toAssignmentResponse(ProductionScheduleAssignment a) {
+        ProductionScheduleAssignmentResponse dto = new ProductionScheduleAssignmentResponse();
+        dto.setId(a.getId());
+        ProductionArea area = a.getArea() != null ? a.getArea() : (a.getStation() != null ? a.getStation().getArea() : null);
+        dto.setArea(area);
+        dto.setAreaLabel(area != null ? area.getLabel() : null);
+        dto.setStation(a.getStation());
+        dto.setStationLabel(a.getStation() != null ? a.getStation().getLabel() : null);
+        if (a.getEmployee() != null) {
+            dto.setEmployeeId(a.getEmployee().getId());
+            dto.setEmployeeNumber(a.getEmployee().getEmployeeNumber());
+            dto.setEmployeeName(fullName(a.getEmployee()));
+            dto.setEmployeeGender(a.getEmployee().getGender());
+        }
+        return dto;
+    }
+
+    private String fullName(Employees e) {
+        if (e == null) {
+            return "";
+        }
+        String first = e.getFirstName() != null ? e.getFirstName() : "";
+        String last = e.getLastName() != null ? e.getLastName() : "";
+        return (first + " " + last).trim();
+    }
+
     public ProductionScheduleResponse toResponse(ProductionSchedule s) {
+        return toResponse(s, safeFindAssignments(s.getId()));
+    }
+
+    public ProductionScheduleResponse toResponse(ProductionSchedule s, List<ProductionScheduleAssignment> assignments) {
+        List<ProductionScheduleAssignment> safeList = assignments != null ? assignments : Collections.emptyList();
         ProductionScheduleResponse dto = new ProductionScheduleResponse();
         dto.setId(s.getId());
         dto.setScheduleNumber(s.getScheduleNumber());
@@ -314,18 +735,33 @@ public class ProductionScheduleService {
         dto.setPlannedEnd(s.getPlannedEnd());
         dto.setProductionLine(s.getProductionLine());
 
-        if (s.getLineLeader() != null) {
-            dto.setLineLeaderId(s.getLineLeader().getId());
-            dto.setLineLeaderName(s.getLineLeader().getFirstName() + " " + s.getLineLeader().getLastName());
+        if (s.getReceivingLeader() != null) {
+            dto.setReceivingLeaderId(s.getReceivingLeader().getId());
+            dto.setReceivingLeaderName(fullName(s.getReceivingLeader()));
         }
 
         if (s.getSupervisor() != null) {
             dto.setSupervisorId(s.getSupervisor().getId());
-            dto.setSupervisorName(s.getSupervisor().getFirstName() + " " + s.getSupervisor().getLastName());
+            dto.setSupervisorName(fullName(s.getSupervisor()));
+        }
+
+        if (s.getDirtyQa() != null) {
+            dto.setDirtyQaId(s.getDirtyQa().getId());
+            dto.setDirtyQaName(fullName(s.getDirtyQa()));
+        }
+
+        if (s.getCleanQa() != null) {
+            dto.setCleanQaId(s.getCleanQa().getId());
+            dto.setCleanQaName(fullName(s.getCleanQa()));
         }
 
         dto.setStatus(s.getStatus());
         dto.setRemarks(s.getRemarks());
+
+        dto.setAssignments(safeList.stream()
+                .map(this::toAssignmentResponse)
+                .collect(Collectors.toList()));
+        dto.setStaffingSummary(buildStaffingSummary(safeList));
 
         List<ProductionOrder> linkedOrders = orderRepository.findByScheduleId(s.getId());
         if (!linkedOrders.isEmpty()) {
@@ -339,5 +775,15 @@ public class ProductionScheduleService {
         dto.setCreatedAt(s.getCreatedAt());
         dto.setUpdatedAt(s.getUpdatedAt());
         return dto;
+    }
+
+    private static class ResolvedAssignment {
+        private final ProductionScheduleStation station;
+        private final Employees employee;
+
+        private ResolvedAssignment(ProductionScheduleStation station, Employees employee) {
+            this.station = station;
+            this.employee = employee;
+        }
     }
 }

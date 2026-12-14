@@ -1,11 +1,14 @@
 package com.mstiniofoodplant.mstone.dto.production;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.UUID;
 
 public class ProductionScheduleCreateRequest {
@@ -25,9 +28,23 @@ public class ProductionScheduleCreateRequest {
     private LocalTime plannedEnd;
 
     private String productionLine = "Line 1";
-    private UUID lineLeaderId;
+
+    @JsonAlias({ "receiving_leader_id" })
+    private UUID receivingLeaderId;
+
+    @JsonAlias({ "supervisor_id" })
     private UUID supervisorId;
+
+    @JsonAlias({ "dirty_qa_id", "dirty_QA_id", "dirty_QA_ID", "dirtyQAId" })
+    private UUID dirtyQaId;
+
+    @JsonAlias({ "clean_qa_id", "clean_QA_id", "clean_QA_ID", "cleanQAId" })
+    private UUID cleanQaId;
+
     private String remarks;
+
+    @Valid
+    private List<ProductionScheduleAssignmentRequest> assignments;
 
     public ProductionScheduleCreateRequest() {
     }
@@ -72,12 +89,12 @@ public class ProductionScheduleCreateRequest {
         this.productionLine = productionLine;
     }
 
-    public UUID getLineLeaderId() {
-        return lineLeaderId;
+    public UUID getReceivingLeaderId() {
+        return receivingLeaderId;
     }
 
-    public void setLineLeaderId(UUID lineLeaderId) {
-        this.lineLeaderId = lineLeaderId;
+    public void setReceivingLeaderId(UUID receivingLeaderId) {
+        this.receivingLeaderId = receivingLeaderId;
     }
 
     public UUID getSupervisorId() {
@@ -88,11 +105,35 @@ public class ProductionScheduleCreateRequest {
         this.supervisorId = supervisorId;
     }
 
+    public UUID getDirtyQaId() {
+        return dirtyQaId;
+    }
+
+    public void setDirtyQaId(UUID dirtyQaId) {
+        this.dirtyQaId = dirtyQaId;
+    }
+
+    public UUID getCleanQaId() {
+        return cleanQaId;
+    }
+
+    public void setCleanQaId(UUID cleanQaId) {
+        this.cleanQaId = cleanQaId;
+    }
+
     public String getRemarks() {
         return remarks;
     }
 
     public void setRemarks(String remarks) {
         this.remarks = remarks;
+    }
+
+    public List<ProductionScheduleAssignmentRequest> getAssignments() {
+        return assignments;
+    }
+
+    public void setAssignments(List<ProductionScheduleAssignmentRequest> assignments) {
+        this.assignments = assignments;
     }
 }

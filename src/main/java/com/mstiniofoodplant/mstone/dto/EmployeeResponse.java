@@ -1,6 +1,7 @@
 package com.mstiniofoodplant.mstone.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.mstiniofoodplant.mstone.enums.Gender;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
@@ -16,6 +17,7 @@ public class EmployeeResponse {
     private String firstName;
     private String middleName;
     private String lastName;
+    private Gender gender;
     private String email;
     private String deptName;
     private LocalDate hireDate;

@@ -6,6 +6,7 @@ import com.mstiniofoodplant.mstone.enums.ProductionScheduleStatus;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.UUID;
 
 public class ProductionScheduleResponse {
@@ -25,12 +26,19 @@ public class ProductionScheduleResponse {
     private LocalTime plannedEnd;
 
     private String productionLine;
-    private UUID lineLeaderId;
-    private String lineLeaderName;
+    private UUID receivingLeaderId;
+    private String receivingLeaderName;
     private UUID supervisorId;
     private String supervisorName;
+    private UUID dirtyQaId;
+    private String dirtyQaName;
+    private UUID cleanQaId;
+    private String cleanQaName;
     private ProductionScheduleStatus status;
     private String remarks;
+
+    private List<ProductionScheduleAssignmentResponse> assignments;
+    private ProductionScheduleStaffingSummaryDto staffingSummary;
 
     private boolean hasGeneratedOrder;
     private UUID generatedOrderId;
@@ -98,20 +106,20 @@ public class ProductionScheduleResponse {
         this.productionLine = productionLine;
     }
 
-    public UUID getLineLeaderId() {
-        return lineLeaderId;
+    public UUID getReceivingLeaderId() {
+        return receivingLeaderId;
     }
 
-    public void setLineLeaderId(UUID lineLeaderId) {
-        this.lineLeaderId = lineLeaderId;
+    public void setReceivingLeaderId(UUID receivingLeaderId) {
+        this.receivingLeaderId = receivingLeaderId;
     }
 
-    public String getLineLeaderName() {
-        return lineLeaderName;
+    public String getReceivingLeaderName() {
+        return receivingLeaderName;
     }
 
-    public void setLineLeaderName(String lineLeaderName) {
-        this.lineLeaderName = lineLeaderName;
+    public void setReceivingLeaderName(String receivingLeaderName) {
+        this.receivingLeaderName = receivingLeaderName;
     }
 
     public UUID getSupervisorId() {
@@ -128,6 +136,38 @@ public class ProductionScheduleResponse {
 
     public void setSupervisorName(String supervisorName) {
         this.supervisorName = supervisorName;
+    }
+
+    public UUID getDirtyQaId() {
+        return dirtyQaId;
+    }
+
+    public void setDirtyQaId(UUID dirtyQaId) {
+        this.dirtyQaId = dirtyQaId;
+    }
+
+    public String getDirtyQaName() {
+        return dirtyQaName;
+    }
+
+    public void setDirtyQaName(String dirtyQaName) {
+        this.dirtyQaName = dirtyQaName;
+    }
+
+    public UUID getCleanQaId() {
+        return cleanQaId;
+    }
+
+    public void setCleanQaId(UUID cleanQaId) {
+        this.cleanQaId = cleanQaId;
+    }
+
+    public String getCleanQaName() {
+        return cleanQaName;
+    }
+
+    public void setCleanQaName(String cleanQaName) {
+        this.cleanQaName = cleanQaName;
     }
 
     public ProductionScheduleStatus getStatus() {
@@ -184,5 +224,21 @@ public class ProductionScheduleResponse {
 
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public List<ProductionScheduleAssignmentResponse> getAssignments() {
+        return assignments;
+    }
+
+    public void setAssignments(List<ProductionScheduleAssignmentResponse> assignments) {
+        this.assignments = assignments;
+    }
+
+    public ProductionScheduleStaffingSummaryDto getStaffingSummary() {
+        return staffingSummary;
+    }
+
+    public void setStaffingSummary(ProductionScheduleStaffingSummaryDto staffingSummary) {
+        this.staffingSummary = staffingSummary;
     }
 }

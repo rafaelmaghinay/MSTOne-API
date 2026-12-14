@@ -1,7 +1,10 @@
 package com.mstiniofoodplant.mstone.model;
 
+import com.mstiniofoodplant.mstone.enums.Gender;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -33,7 +36,11 @@ public class Employees {
     @Column(name = "middle_name", length = 80, nullable = false)
     private String middleName;
 
-    @Column(length = 255, nullable = false)
+    @Enumerated(EnumType.STRING)
+    @Column(name = "gender", length = 20)
+    private Gender gender;
+
+    @Column(length = 255)
     private String email;
 
     @Column(name = "contact_number", length = 30)
@@ -213,5 +220,13 @@ public class Employees {
 
     public void setPhilhealthNumber(String philhealthNumber) {
         this.philhealthNumber = philhealthNumber;
+    }
+
+    public Gender getGender() {
+        return gender;
+    }
+
+    public void setGender(Gender gender) {
+        this.gender = gender;
     }
 }

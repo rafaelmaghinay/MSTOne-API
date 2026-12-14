@@ -47,12 +47,20 @@ public class ProductionSchedule {
     private String productionLine = "Line 1";
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "line_leader_id")
-    private Employees lineLeader;
+    @JoinColumn(name = "receiving_leader_id")
+    private Employees receivingLeader;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "supervisor_id")
     private Employees supervisor;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "dirty_qa_id")
+    private Employees dirtyQa;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "clean_qa_id")
+    private Employees cleanQa;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", length = 30, nullable = false)
@@ -151,12 +159,12 @@ public class ProductionSchedule {
         this.productionLine = productionLine;
     }
 
-    public Employees getLineLeader() {
-        return lineLeader;
+    public Employees getReceivingLeader() {
+        return receivingLeader;
     }
 
-    public void setLineLeader(Employees lineLeader) {
-        this.lineLeader = lineLeader;
+    public void setReceivingLeader(Employees receivingLeader) {
+        this.receivingLeader = receivingLeader;
     }
 
     public Employees getSupervisor() {
@@ -165,6 +173,22 @@ public class ProductionSchedule {
 
     public void setSupervisor(Employees supervisor) {
         this.supervisor = supervisor;
+    }
+
+    public Employees getDirtyQa() {
+        return dirtyQa;
+    }
+
+    public void setDirtyQa(Employees dirtyQa) {
+        this.dirtyQa = dirtyQa;
+    }
+
+    public Employees getCleanQa() {
+        return cleanQa;
+    }
+
+    public void setCleanQa(Employees cleanQa) {
+        this.cleanQa = cleanQa;
     }
 
     public ProductionScheduleStatus getStatus() {

@@ -30,14 +30,20 @@ public interface ProductionScheduleRepository extends JpaRepository<ProductionSc
 
     List<ProductionSchedule> findBySupervisorId(UUID supervisorId);
 
-    List<ProductionSchedule> findByLineLeaderId(UUID lineLeaderId);
+    List<ProductionSchedule> findByReceivingLeaderId(UUID receivingLeaderId);
+
+    List<ProductionSchedule> findByDirtyQaId(UUID dirtyQaId);
+
+    List<ProductionSchedule> findByCleanQaId(UUID cleanQaId);
 
     default List<ProductionSchedule> findFiltered(
             ProductionScheduleStatus status,
             LocalDate startDate,
             LocalDate endDate,
-            UUID lineLeaderId,
-            UUID supervisorId) {
+            UUID receivingLeaderId,
+            UUID supervisorId,
+            UUID dirtyQaId,
+            UUID cleanQaId) {
         Specification<ProductionSchedule> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (status != null) {
@@ -49,11 +55,17 @@ public interface ProductionScheduleRepository extends JpaRepository<ProductionSc
             if (endDate != null) {
                 predicates.add(cb.lessThanOrEqualTo(root.get("productionDate"), endDate));
             }
-            if (lineLeaderId != null) {
-                predicates.add(cb.equal(root.get("lineLeader").get("id"), lineLeaderId));
+            if (receivingLeaderId != null) {
+                predicates.add(cb.equal(root.get("receivingLeader").get("id"), receivingLeaderId));
             }
             if (supervisorId != null) {
                 predicates.add(cb.equal(root.get("supervisor").get("id"), supervisorId));
+            }
+            if (dirtyQaId != null) {
+                predicates.add(cb.equal(root.get("dirtyQa").get("id"), dirtyQaId));
+            }
+            if (cleanQaId != null) {
+                predicates.add(cb.equal(root.get("cleanQa").get("id"), cleanQaId));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };

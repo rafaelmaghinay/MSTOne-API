@@ -6,6 +6,8 @@ import com.mstiniofoodplant.mstone.dto.EmployeeUpdateRequest;
 import com.mstiniofoodplant.mstone.model.Employees;
 import com.mstiniofoodplant.mstone.repository.DepartmentRepository;
 import com.mstiniofoodplant.mstone.repository.EmployeesRepository;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,9 +20,13 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -196,5 +202,141 @@ class EmployeesServiceTest {
         EmployeeResponse response = employeesService.createEmployee(request);
 
         assertEquals("EMP-003", response.getEmployeeNumber());
+    }
+
+    @Test
+    void createEmployee_NullOrBlankEmail_SavesAsNullAndSkipsAutoLink() {
+        EmployeeCreateRequest nullEmailReq = new EmployeeCreateRequest();
+        nullEmailReq.setEmployeeNumber("EMP-2001");
+        nullEmailReq.setFirstName("Pedro");
+        nullEmailReq.setLastName("Penduko");
+        nullEmailReq.setEmail(null);
+        nullEmailReq.setRole("Line Worker");
+
+        when(employeesRepository.save(any(Employees.class))).thenAnswer(invocation -> {
+            Employees emp = invocation.getArgument(0);
+            emp.setId(employeeId);
+            return emp;
+        });
+
+        EmployeeResponse resp1 = employeesService.createEmployee(nullEmailReq);
+        assertNull(resp1.getEmail());
+
+        EmployeeCreateRequest blankEmailReq = new EmployeeCreateRequest();
+        blankEmailReq.setEmployeeNumber("EMP-2002");
+        blankEmailReq.setFirstName("Jose");
+        blankEmailReq.setLastName("Rizal");
+        blankEmailReq.setEmail("   ");
+        blankEmailReq.setRole("Line Worker");
+
+        EmployeeResponse resp2 = employeesService.createEmployee(blankEmailReq);
+        assertNull(resp2.getEmail());
+
+        verifyNoInteractions(userEmployeeService);
+    }
+
+    @Test
+    void updateEmployee_NullOrBlankEmail_ClearsEmailToNull() {
+        Employees existing = new Employees();
+        existing.setId(employeeId);
+        existing.setEmployeeNumber("EMP-2001");
+        existing.setFirstName("Pedro");
+        existing.setLastName("Penduko");
+        existing.setEmail("pedro@mstone.local");
+        existing.setRole("Line Worker");
+
+        when(employeesRepository.findById(employeeId)).thenReturn(Optional.of(existing));
+        when(employeesRepository.save(any(Employees.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        EmployeeUpdateRequest updateReq = new EmployeeUpdateRequest();
+        updateReq.setEmployeeNumber("EMP-2001");
+        updateReq.setFirstName("Pedro");
+        updateReq.setLastName("Penduko");
+        updateReq.setEmail("");
+        updateReq.setRole("Line Worker");
+
+        EmployeeResponse response = employeesService.updateEmployee(employeeId, updateReq);
+        assertNull(response.getEmail());
+        assertNull(existing.getEmail());
+    }
+
+    @Test
+    void employeeRequestValidation_OptionalEmailAcceptsNullAndEmptyButRejectsMalformed() {
+        Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+
+        EmployeeCreateRequest createReq = new EmployeeCreateRequest();
+        createReq.setFirstName("Pedro");
+        createReq.setLastName("Penduko");
+        createReq.setRole("Line Worker");
+        createReq.setEmail(null);
+        assertTrue(validator.validate(createReq).isEmpty());
+
+        createReq.setEmail("");
+        assertTrue(validator.validate(createReq).isEmpty());
+
+        createReq.setEmail("not-an-email");
+        assertFalse(validator.validate(createReq).isEmpty());
+
+        EmployeeUpdateRequest updateReq = new EmployeeUpdateRequest();
+        updateReq.setEmployeeNumber("EMP-2001");
+        updateReq.setFirstName("Pedro");
+        updateReq.setLastName("Penduko");
+        updateReq.setRole("Line Worker");
+        updateReq.setEmail(null);
+        assertTrue(validator.validate(updateReq).isEmpty());
+
+        updateReq.setEmail("");
+        assertTrue(validator.validate(updateReq).isEmpty());
+
+        updateReq.setEmail("not-an-email");
+        assertFalse(validator.validate(updateReq).isEmpty());
+    }
+
+    @Test
+    void createAndUpdateEmployee_HandlesGenderAndParsing() {
+        EmployeeCreateRequest createReq = new EmployeeCreateRequest();
+        createReq.setEmployeeNumber("EMP-3001");
+        createReq.setFirstName("Carlos");
+        createReq.setLastName("Mendoza");
+        createReq.setGender(com.mstiniofoodplant.mstone.enums.Gender.MALE);
+        createReq.setRole("Line Worker");
+
+        when(employeesRepository.save(any(Employees.class))).thenAnswer(invocation -> {
+            Employees emp = invocation.getArgument(0);
+            emp.setId(employeeId);
+            return emp;
+        });
+
+        EmployeeResponse created = employeesService.createEmployee(createReq);
+        assertEquals(com.mstiniofoodplant.mstone.enums.Gender.MALE, created.getGender());
+
+        Employees existing = new Employees();
+        existing.setId(employeeId);
+        existing.setEmployeeNumber("EMP-3001");
+        existing.setFirstName("Carlos");
+        existing.setLastName("Mendoza");
+        existing.setGender(com.mstiniofoodplant.mstone.enums.Gender.MALE);
+        existing.setRole("Line Worker");
+
+        when(employeesRepository.findById(employeeId)).thenReturn(Optional.of(existing));
+
+        EmployeeUpdateRequest updateReq = new EmployeeUpdateRequest();
+        updateReq.setEmployeeNumber("EMP-3001");
+        updateReq.setFirstName("Carla");
+        updateReq.setLastName("Mendoza");
+        updateReq.setGender(com.mstiniofoodplant.mstone.enums.Gender.FEMALE);
+        updateReq.setRole("Line Worker");
+
+        EmployeeResponse updated = employeesService.updateEmployee(employeeId, updateReq);
+        assertEquals(com.mstiniofoodplant.mstone.enums.Gender.FEMALE, updated.getGender());
+
+        assertEquals(com.mstiniofoodplant.mstone.enums.Gender.MALE, com.mstiniofoodplant.mstone.enums.Gender.fromValue("male"));
+        assertEquals(com.mstiniofoodplant.mstone.enums.Gender.MALE, com.mstiniofoodplant.mstone.enums.Gender.fromValue("M"));
+        assertEquals(com.mstiniofoodplant.mstone.enums.Gender.FEMALE, com.mstiniofoodplant.mstone.enums.Gender.fromValue("Female"));
+        assertEquals(com.mstiniofoodplant.mstone.enums.Gender.FEMALE, com.mstiniofoodplant.mstone.enums.Gender.fromValue("f"));
+        assertNull(com.mstiniofoodplant.mstone.enums.Gender.fromValue("  "));
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> com.mstiniofoodplant.mstone.enums.Gender.fromValue("UNKNOWN"));
     }
 }

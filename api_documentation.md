@@ -118,7 +118,7 @@ erDiagram
 | `first_name` | `VARCHAR(80)` | `NOT NULL` | First name |
 | `middle_name` | `VARCHAR(80)` | `NOT NULL`, `DEFAULT ''` | Middle name |
 | `last_name` | `VARCHAR(80)` | `NOT NULL` | Last name |
-| `email` | `VARCHAR(255)` | `NOT NULL`, `UNIQUE` | Company email address |
+| `email` | `VARCHAR(255)` | `NULLABLE`, `UNIQUE` | Optional company email address |
 | `contact_number` | `VARCHAR(30)` | `NULLABLE` | Telephone / mobile number |
 | `department_id` | `UUID` | `NULLABLE`, `FK -> departments(id) ON DELETE SET NULL` | Assigned department |
 | `role` | `VARCHAR(50)` | `NOT NULL`, `DEFAULT ''` | Job role / title designation |
@@ -327,10 +327,10 @@ Controller: [`EmployeesController.java`](file:///C:/Users/Owner/Desktop/MST%20ON
 
 | Method | Endpoint | Description | Request / Params | Response Data |
 |---|---|---|---|---|
-| `GET` | `/api/employees` | List all employees | None | `List<EmployeeResponse>` *(returns `deptName`, `employment_classification`)* |
+| `GET` | `/api/employees` | List all employees | None | `List<EmployeeResponse>` *(returns `deptName`, `gender`, `employment_classification`)* |
 | `GET` | `/api/employees/{id}` | Get employee by UUID | None | `EmployeeResponse` |
-| `POST` | `/api/employees` | Create employee record | `EmployeeCreateRequest` | `EmployeeResponse` |
-| `PUT` | `/api/employees/{id}` | Update employee profile | `EmployeeUpdateRequest` *(accepts `employment_classification`)* | `EmployeeResponse` |
+| `POST` | `/api/employees` | Create employee record | `EmployeeCreateRequest` *(optional `gender`: `MALE`/`FEMALE`)* | `EmployeeResponse` |
+| `PUT` | `/api/employees/{id}` | Update employee profile | `EmployeeUpdateRequest` *(accepts `gender`, `employment_classification`)* | `EmployeeResponse` |
 | `DELETE`| `/api/employees/{id}` | Delete employee profile | None | `null` (cascades/unlinks related records) |
 
 ---
@@ -973,9 +973,9 @@ The **Production Management Module** manages chicken slaughterhouse and dressing
 
 ---
 
-### 8.2 Database Schema (Flyway V23)
+### 8.2 Database Schema (Flyway V23, V39 & V40)
 
-Managed via [`V23__create_production_foundation_tables.sql`](file:///C:/Users/Owner/Desktop/MST%20ONE/Backend/mstone/src/main/resources/db/migration/V23__create_production_foundation_tables.sql):
+Managed via [`V23__create_production_foundation_tables.sql`](file:///C:/Users/rafra/OneDrive/Desktop/MST%20One/api/src/main/resources/db/migration/V23__create_production_foundation_tables.sql), [`V39__update_production_schedules_personnel.sql`](file:///C:/Users/rafra/OneDrive/Desktop/MST%20One/api/src/main/resources/db/migration/V39__update_production_schedules_personnel.sql), and [`V40__add_employee_gender_and_schedule_assignments.sql`](file:///C:/Users/rafra/OneDrive/Desktop/MST%20One/api/src/main/resources/db/migration/V40__add_employee_gender_and_schedule_assignments.sql):
 
 #### 1. `production_schedules`
 - `id`: UUID (Primary Key)
@@ -984,12 +984,22 @@ Managed via [`V23__create_production_foundation_tables.sql`](file:///C:/Users/Ow
 - `target_heads`: INTEGER NOT NULL (> 0)
 - `planned_start`, `planned_end`: TIME
 - `production_line`: VARCHAR(50) (Default `'Line 1'`)
-- `line_leader_id`: UUID (FK -> `employees.id`)
+- `receiving_leader_id`: UUID (FK -> `employees.id`)
 - `supervisor_id`: UUID (FK -> `employees.id`)
+- `dirty_qa_id`: UUID (FK -> `employees.id`)
+- `clean_qa_id`: UUID (FK -> `employees.id`)
 - `status`: VARCHAR(30) (`DRAFT`, `SCHEDULED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`)
 - `remarks`: TEXT
 - `created_by`: UUID (FK -> `employees.id`)
 - `created_at`, `updated_at`: TIMESTAMPTZ
+
+#### 1b. `production_schedule_assignments`
+- `id`: UUID (Primary Key)
+- `schedule_id`: UUID NOT NULL (FK -> `production_schedules.id` ON DELETE CASCADE)
+- `area`: VARCHAR(30) NOT NULL (`DIRTY_AREA`, `CLEAN_AREA`)
+- `station`: VARCHAR(50) NOT NULL (`ProductionScheduleStation` enum — 22 Dirty Area stations / 40 slots, 8 Clean Area stations / 19 slots)
+- `employee_id`: UUID NOT NULL (FK -> `employees.id` ON DELETE CASCADE, UNIQUE per `schedule_id`)
+- `created_at`, `updated_at`: TIMESTAMP
 
 #### 2. `production_orders`
 - `id`: UUID (Primary Key)
@@ -1032,10 +1042,15 @@ Managed via [`V23__create_production_foundation_tables.sql`](file:///C:/Users/Ow
 #### Production Schedules (`/api/production/schedules`)
 | Method | Endpoint | Description | Request / Query Params | Who Has Access |
 |---|---|---|---|---|
-| `POST` | `/api/production/schedules` | Create planned production schedule | `ProductionScheduleCreateRequest` | Production Supervisor, System Admin |
-| `GET` | `/api/production/schedules` | List schedules with optional filters | `?status=...&startDate=...&endDate=...&lineLeaderId=...&supervisorId=...` | Production Viewers |
-| `GET` | `/api/production/schedules/{id}` | Get schedule detail by ID | None | Production Viewers |
-| `PUT` | `/api/production/schedules/{id}` | Update schedule targets & assignments | `ProductionScheduleUpdateRequest` | Production Supervisor, System Admin |
+| `GET` | `/api/production/schedules/stations` | List all 30 Dirty & Clean Area stations with required headcounts & gender rules | None | Production Viewers |
+| `POST` | `/api/production/schedules` | Create planned production schedule | `ProductionScheduleCreateRequest` (`receivingLeaderId`, `supervisorId`, `dirtyQaId`, `cleanQaId`, optional `assignments`) | Production Supervisor, System Admin |
+| `GET` | `/api/production/schedules` | List schedules with optional filters | `?status=...&startDate=...&endDate=...&receivingLeaderId=...&supervisorId=...&dirtyQaId=...&cleanQaId=...` | Production Viewers |
+| `GET` | `/api/production/schedules/{id}` | Get schedule detail by ID (includes `assignments` & `staffingSummary`) | None | Production Viewers |
+| `PUT` | `/api/production/schedules/{id}` | Update schedule targets & assignments | `ProductionScheduleUpdateRequest` (`receivingLeaderId`, `supervisorId`, `dirtyQaId`, `cleanQaId`, optional `assignments`) | Production Supervisor, System Admin |
+| `GET` | `/api/production/schedules/{id}/assignments` | Get grouped Dirty Area & Clean Area roster for a schedule | None | Production Viewers |
+| `PUT` | `/api/production/schedules/{id}/assignments` | Replace full Dirty/Clean Area member roster for a schedule | `List<ProductionScheduleAssignmentRequest>` | Production Supervisor, System Admin |
+| `POST` | `/api/production/schedules/{id}/assignments` | Add a single member assignment to a schedule | `ProductionScheduleAssignmentRequest` (`station`, `employeeId`) | Production Supervisor, System Admin |
+| `DELETE` | `/api/production/schedules/{id}/assignments/{assignmentId}` | Remove a single member assignment from a schedule | None | Production Supervisor, System Admin |
 | `POST` | `/api/production/schedules/{id}/cancel` | Cancel planned schedule | `{"reason": "..."}` *(optional)* | Production Supervisor, System Admin |
 | `POST` | `/api/production/schedules/{id}/generate-order` | **Generate Daily Production Order** from schedule | None | Production Supervisor, System Admin |
 

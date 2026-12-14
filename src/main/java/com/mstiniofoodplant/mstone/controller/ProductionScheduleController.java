@@ -1,8 +1,11 @@
 package com.mstiniofoodplant.mstone.controller;
 
 import com.mstiniofoodplant.mstone.dto.ApiResponse;
+import com.mstiniofoodplant.mstone.dto.production.ProductionScheduleAssignmentRequest;
 import com.mstiniofoodplant.mstone.dto.production.ProductionScheduleCreateRequest;
 import com.mstiniofoodplant.mstone.dto.production.ProductionScheduleResponse;
+import com.mstiniofoodplant.mstone.dto.production.ProductionScheduleRosterResponse;
+import com.mstiniofoodplant.mstone.dto.production.ProductionScheduleStationSpecDto;
 import com.mstiniofoodplant.mstone.dto.production.ProductionScheduleUpdateRequest;
 import com.mstiniofoodplant.mstone.enums.ProductionScheduleStatus;
 import com.mstiniofoodplant.mstone.service.ProductionScheduleService;
@@ -12,6 +15,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -35,6 +39,22 @@ public class ProductionScheduleController {
 
     public ProductionScheduleController(ProductionScheduleService scheduleService) {
         this.scheduleService = scheduleService;
+    }
+
+    /**
+     * GET /api/production/schedules/stations - List all Dirty Area and Clean Area station requirements
+     */
+    @GetMapping("/stations")
+    public ResponseEntity<ApiResponse> getStations(HttpServletRequest httpRequest) {
+        try {
+            List<ProductionScheduleStationSpecDto> stations = scheduleService.getStationSpecifications(httpRequest);
+            return ResponseEntity.ok(new ApiResponse(true, "Production schedule stations retrieved successfully", stations));
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ApiResponse(false, e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(new ApiResponse(false, "Failed to retrieve production schedule stations: " + e.getMessage()));
+        }
     }
 
     /**
@@ -66,12 +86,14 @@ public class ProductionScheduleController {
             @RequestParam(required = false) ProductionScheduleStatus status,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
-            @RequestParam(required = false) UUID lineLeaderId,
+            @RequestParam(required = false) UUID receivingLeaderId,
             @RequestParam(required = false) UUID supervisorId,
+            @RequestParam(required = false) UUID dirtyQaId,
+            @RequestParam(required = false) UUID cleanQaId,
             HttpServletRequest httpRequest) {
         try {
             List<ProductionScheduleResponse> schedules = scheduleService.getSchedules(
-                    status, startDate, endDate, lineLeaderId, supervisorId, httpRequest);
+                    status, startDate, endDate, receivingLeaderId, supervisorId, dirtyQaId, cleanQaId, httpRequest);
             return ResponseEntity.ok(new ApiResponse(true, "Production schedules retrieved successfully", schedules));
         } catch (AccessDeniedException e) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ApiResponse(false, e.getMessage()));
@@ -121,6 +143,96 @@ public class ProductionScheduleController {
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(new ApiResponse(false, "Failed to update production schedule: " + e.getMessage()));
+        }
+    }
+
+    /**
+     * GET /api/production/schedules/{id}/assignments - Get Dirty Area & Clean Area roster for a schedule
+     */
+    @GetMapping("/{id}/assignments")
+    public ResponseEntity<ApiResponse> getScheduleAssignments(
+            @PathVariable UUID id,
+            HttpServletRequest httpRequest) {
+        try {
+            ProductionScheduleRosterResponse roster = scheduleService.getScheduleRoster(id, httpRequest);
+            return ResponseEntity.ok(new ApiResponse(true, "Production schedule assignments retrieved successfully", roster));
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ApiResponse(false, e.getMessage()));
+        } catch (NoSuchElementException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ApiResponse(false, e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(new ApiResponse(false, "Failed to retrieve production schedule assignments: " + e.getMessage()));
+        }
+    }
+
+    /**
+     * PUT /api/production/schedules/{id}/assignments - Replace all Dirty/Clean Area assignments for a schedule
+     */
+    @PutMapping("/{id}/assignments")
+    public ResponseEntity<ApiResponse> replaceScheduleAssignments(
+            @PathVariable UUID id,
+            @Valid @RequestBody List<ProductionScheduleAssignmentRequest> assignments,
+            HttpServletRequest httpRequest) {
+        try {
+            ProductionScheduleRosterResponse roster = scheduleService.replaceScheduleAssignments(id, assignments, httpRequest);
+            return ResponseEntity.ok(new ApiResponse(true, "Production schedule assignments updated successfully", roster));
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ApiResponse(false, e.getMessage()));
+        } catch (NoSuchElementException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ApiResponse(false, e.getMessage()));
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(new ApiResponse(false, e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(new ApiResponse(false, "Failed to update production schedule assignments: " + e.getMessage()));
+        }
+    }
+
+    /**
+     * POST /api/production/schedules/{id}/assignments - Add a single member assignment to a schedule
+     */
+    @PostMapping("/{id}/assignments")
+    public ResponseEntity<ApiResponse> addScheduleAssignment(
+            @PathVariable UUID id,
+            @Valid @RequestBody ProductionScheduleAssignmentRequest assignment,
+            HttpServletRequest httpRequest) {
+        try {
+            ProductionScheduleRosterResponse roster = scheduleService.addScheduleAssignment(id, assignment, httpRequest);
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .body(new ApiResponse(true, "Member assigned to production schedule successfully", roster));
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ApiResponse(false, e.getMessage()));
+        } catch (NoSuchElementException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ApiResponse(false, e.getMessage()));
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(new ApiResponse(false, e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(new ApiResponse(false, "Failed to add production schedule assignment: " + e.getMessage()));
+        }
+    }
+
+    /**
+     * DELETE /api/production/schedules/{id}/assignments/{assignmentId} - Remove a member assignment from a schedule
+     */
+    @DeleteMapping("/{id}/assignments/{assignmentId}")
+    public ResponseEntity<ApiResponse> removeScheduleAssignment(
+            @PathVariable UUID id,
+            @PathVariable UUID assignmentId,
+            HttpServletRequest httpRequest) {
+        try {
+            ProductionScheduleRosterResponse roster = scheduleService.removeScheduleAssignment(id, assignmentId, httpRequest);
+            return ResponseEntity.ok(new ApiResponse(true, "Member removed from production schedule successfully", roster));
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ApiResponse(false, e.getMessage()));
+        } catch (NoSuchElementException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ApiResponse(false, e.getMessage()));
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(new ApiResponse(false, e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(new ApiResponse(false, "Failed to remove production schedule assignment: " + e.getMessage()));
         }
     }
 

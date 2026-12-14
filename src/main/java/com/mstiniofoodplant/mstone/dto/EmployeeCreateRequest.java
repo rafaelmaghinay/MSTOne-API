@@ -1,6 +1,7 @@
 package com.mstiniofoodplant.mstone.dto;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
+import com.mstiniofoodplant.mstone.enums.Gender;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Getter;
@@ -22,8 +23,10 @@ public class EmployeeCreateRequest {
     @NotBlank
     private String lastName;
 
+    @JsonAlias({ "sex" })
+    private Gender gender;
+
     @Email
-    @NotBlank
     private String email;
 
     private UUID departmentId;

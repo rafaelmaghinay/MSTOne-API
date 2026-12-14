@@ -129,7 +129,8 @@ public class EmployeesService {
         employee.setFirstName(request.getFirstName().trim());
         employee.setMiddleName(request.getMiddleName() == null ? "" : request.getMiddleName().trim());
         employee.setLastName(request.getLastName().trim());
-        employee.setEmail(request.getEmail().trim());
+        employee.setGender(request.getGender());
+        employee.setEmail(normalizeOptionalEmail(request.getEmail()));
         employee.setContactNumber(request.getContactNumber() == null
                 ? null
                 : request.getContactNumber().trim());
@@ -187,7 +188,10 @@ public class EmployeesService {
         employee.setFirstName(request.getFirstName().trim());
         employee.setMiddleName(request.getMiddleName() == null ? "" : request.getMiddleName().trim());
         employee.setLastName(request.getLastName().trim());
-        employee.setEmail(request.getEmail().trim());
+        if (request.getGender() != null) {
+            employee.setGender(request.getGender());
+        }
+        employee.setEmail(normalizeOptionalEmail(request.getEmail()));
         employee.setContactNumber(request.getContactNumber() == null
                 ? null
                 : request.getContactNumber().trim());
@@ -233,6 +237,7 @@ public class EmployeesService {
                 employee.getFirstName(),
                 employee.getMiddleName(),
                 employee.getLastName(),
+                employee.getGender(),
                 employee.getEmail(),
                 employee.getDeptName(),
                 employee.getHireDate(),
@@ -245,6 +250,14 @@ public class EmployeesService {
                 employee.getSsNumber(),
                 employee.getTin(),
                 employee.getPhilhealthNumber());
+    }
+
+    private String normalizeOptionalEmail(String email) {
+        if (email == null) {
+            return null;
+        }
+        String trimmed = email.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private Department resolveDepartment(UUID departmentId) {
