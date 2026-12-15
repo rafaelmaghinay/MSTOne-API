@@ -142,7 +142,7 @@ public class UserService {
 
         if (request.getEmail() != null && !request.getEmail().trim().isEmpty()) {
             String newEmail = request.getEmail().trim();
-            if (!newEmail.equalsIgnoreCase(user.getEmail())) {
+            if (!Objects.equals(newEmail, user.getEmail())) {
                 usersRepository.findByEmailIgnoreCase(newEmail)
                         .filter(other -> !other.getId().equals(id))
                         .ifPresent(other -> {
@@ -194,6 +194,7 @@ public class UserService {
         if (userModified) {
             user.setUpdatedAt(LocalDateTime.now());
             usersRepository.save(user);
+            usersRepository.flush();
         }
 
         // 1. Fetch current user_roles records for this user

@@ -2,6 +2,7 @@ package com.mstiniofoodplant.mstone.security;
 
 import com.mstiniofoodplant.mstone.controller.InventoryController;
 import com.mstiniofoodplant.mstone.dto.ApiResponse;
+import com.mstiniofoodplant.mstone.dto.PagedResponse;
 import com.mstiniofoodplant.mstone.dto.inventory.ItemCreateRequest;
 import com.mstiniofoodplant.mstone.dto.inventory.ItemResponse;
 import com.mstiniofoodplant.mstone.dto.inventory.ItemUpdateRequest;
@@ -154,5 +155,25 @@ class InventoryItemMasterlistAccessTest {
 
         assertEquals(HttpStatus.OK, inventoryController.getItems(req, null, null, null, null, null).getStatusCode());
         assertEquals(HttpStatus.OK, inventoryController.getCategories(req, null).getStatusCode());
+    }
+
+    @Test
+    @DisplayName("Paginated item masterlist endpoint enforces authentication and delegates paging params")
+    void getItemsPaged_EnforcesAuthAndReturnsPagedResponse() {
+        HttpServletRequest unauthReq = mock(HttpServletRequest.class);
+        assertEquals(
+                HttpStatus.FORBIDDEN,
+                inventoryController.getItemsPaged(unauthReq, null, null, null, null, null, 0, 50, "itemCode", "asc").getStatusCode());
+
+        HttpServletRequest authReq = mockAuthenticatedRequestOnly();
+        PagedResponse<ItemResponse> mockPage = new PagedResponse<>(
+                Collections.emptyList(), 0, 50, 2000L, 40, true, false, true, false, "itemCode", "asc");
+        when(inventoryService.searchItemsPaged(null, null, null, "gloves", null, 0, 50, "itemCode", "asc"))
+                .thenReturn(mockPage);
+
+        ResponseEntity<ApiResponse> resp = inventoryController.getItemsPaged(
+                authReq, null, null, null, "gloves", null, 0, 50, "itemCode", "asc");
+        assertEquals(HttpStatus.OK, resp.getStatusCode());
+        assertEquals(mockPage, resp.getBody().getData());
     }
 }

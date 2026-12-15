@@ -29,6 +29,10 @@ public interface InventoryBalanceRepository extends JpaRepository<InventoryBalan
     @Query("SELECT COALESCE(SUM(b.quantityReserved), 0) FROM InventoryBalance b WHERE b.item.id = :itemId")
     BigDecimal getTotalReservedByItemId(@Param("itemId") UUID itemId);
 
+    @Query("SELECT b.item.id, COALESCE(SUM(b.quantityOnHand), 0), COALESCE(SUM(b.quantityReserved), 0) " +
+           "FROM InventoryBalance b WHERE b.item.id IN :itemIds GROUP BY b.item.id")
+    List<Object[]> getTotalsByItemIds(@Param("itemIds") List<UUID> itemIds);
+
     default List<InventoryBalance> searchBalances(
             UUID itemId,
             UUID locationId,

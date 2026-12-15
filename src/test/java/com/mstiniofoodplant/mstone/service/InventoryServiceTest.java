@@ -77,10 +77,14 @@ import com.mstiniofoodplant.mstone.model.InventoryAdjustment;
 import com.mstiniofoodplant.mstone.model.InventoryAdjustmentItem;
 import com.mstiniofoodplant.mstone.model.StockTransfer;
 import com.mstiniofoodplant.mstone.model.StockTransferItem;
+import com.mstiniofoodplant.mstone.dto.PagedResponse;
 import com.mstiniofoodplant.mstone.dto.inventory.AssetAccountabilityReportResponse;
 import com.mstiniofoodplant.mstone.dto.inventory.InventoryDashboardResponse;
 import com.mstiniofoodplant.mstone.dto.inventory.InventoryValuationResponse;
 import com.mstiniofoodplant.mstone.dto.inventory.LowStockAlertItemResponse;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
@@ -1128,5 +1132,89 @@ class InventoryServiceTest {
         assertTrue(csvContent.contains("Item Code,Item Name,Category,Unit,Quantity On Hand,Unit Cost,Total Valuation"));
         assertTrue(csvContent.contains("BOX-001"));
         assertTrue(csvContent.contains("\"Box, \"\"Large\"\"\""));
+    }
+
+    @Test
+    void searchItemsPaged_DefaultsToSize50AndUsesBatchedBalanceTotals() {
+        Item item1 = new Item();
+        item1.setId(UUID.randomUUID());
+        item1.setItemCode("ITM-001");
+        item1.setItemName("Safety Gloves");
+        item1.setTrackingType(TrackingType.QUANTITY);
+        item1.setMinimumStock(new BigDecimal("20.00"));
+        item1.setIsActive(true);
+
+        Item item2 = new Item();
+        item2.setId(UUID.randomUUID());
+        item2.setItemCode("ITM-002");
+        item2.setItemName("Hairnet");
+        item2.setTrackingType(TrackingType.QUANTITY);
+        item2.setMinimumStock(new BigDecimal("50.00"));
+        item2.setIsActive(true);
+
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        when(itemRepository.searchItemsPaged(
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                pageableCaptor.capture()))
+                .thenAnswer(inv -> {
+                    Pageable p = inv.getArgument(5);
+                    return new PageImpl<>(List.of(item1, item2), p, 2000L);
+                });
+
+        when(inventoryBalanceRepository.getTotalsByItemIds(List.of(item1.getId(), item2.getId())))
+                .thenReturn(List.of(
+                        new Object[]{item1.getId(), new BigDecimal("15.00"), new BigDecimal("5.00")},
+                        new Object[]{item2.getId(), new BigDecimal("100.00"), BigDecimal.ZERO}
+                ));
+
+        PagedResponse<ItemResponse> response = inventoryService.searchItemsPaged(
+                null, null, null, null, null, null, null, null, null);
+
+        Pageable usedPageable = pageableCaptor.getValue();
+        assertEquals(0, usedPageable.getPageNumber());
+        assertEquals(50, usedPageable.getPageSize());
+        assertEquals(Sort.Direction.ASC, usedPageable.getSort().getOrderFor("itemCode").getDirection());
+
+        assertEquals(2, response.getContent().size());
+        assertEquals(0, response.getPage());
+        assertEquals(50, response.getSize());
+        assertEquals(2000L, response.getTotalElements());
+        assertEquals(40, response.getTotalPages());
+        assertTrue(response.isFirst());
+        assertTrue(response.isHasNext());
+
+        assertEquals(new BigDecimal("15.00"), response.getContent().get(0).getTotalOnHand());
+        assertEquals(new BigDecimal("10.00"), response.getContent().get(0).getTotalAvailable());
+        assertTrue(Boolean.TRUE.equals(response.getContent().get(0).getIsLowStock()));
+        assertEquals(new BigDecimal("100.00"), response.getContent().get(1).getTotalOnHand());
+        verify(inventoryBalanceRepository, never()).getTotalOnHandByItemId(any());
+    }
+
+    @Test
+    void searchItemsPaged_ClampsMaxSizeTo100AndAppliesServerSortingWithTieBreaker() {
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        when(itemRepository.searchItemsPaged(
+                org.mockito.ArgumentMatchers.eq(categoryId),
+                org.mockito.ArgumentMatchers.eq(TrackingType.QUANTITY),
+                org.mockito.ArgumentMatchers.eq(true),
+                org.mockito.ArgumentMatchers.eq("gloves"),
+                org.mockito.ArgumentMatchers.eq(true),
+                pageableCaptor.capture()))
+                .thenAnswer(inv -> Page.empty(inv.getArgument(5)));
+
+        PagedResponse<ItemResponse> response = inventoryService.searchItemsPaged(
+                categoryId, TrackingType.QUANTITY, true, "  gloves  ", true, -3, 500, "unitCost", "desc");
+
+        Pageable usedPageable = pageableCaptor.getValue();
+        assertEquals(0, usedPageable.getPageNumber());
+        assertEquals(100, usedPageable.getPageSize());
+        assertEquals(Sort.Direction.DESC, usedPageable.getSort().getOrderFor("unitCost").getDirection());
+        assertEquals(Sort.Direction.ASC, usedPageable.getSort().getOrderFor("itemCode").getDirection());
+        assertEquals("unitCost", response.getSortBy());
+        assertEquals("desc", response.getSortDir());
     }
 }

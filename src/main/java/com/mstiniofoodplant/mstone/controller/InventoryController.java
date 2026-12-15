@@ -395,6 +395,28 @@ public class InventoryController {
         }
     }
 
+    @GetMapping("/items/paged")
+    public ResponseEntity<ApiResponse> getItemsPaged(
+            HttpServletRequest request,
+            @RequestParam(required = false) UUID categoryId,
+            @RequestParam(required = false) TrackingType trackingType,
+            @RequestParam(required = false) Boolean isActive,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) Boolean lowStockOnly,
+            @RequestParam(defaultValue = "0") Integer page,
+            @RequestParam(defaultValue = "50") Integer size,
+            @RequestParam(defaultValue = "itemCode") String sortBy,
+            @RequestParam(defaultValue = "asc") String sortDir) {
+        try {
+            currentUserResolver.requireInventoryItemMasterlistReadAccess(request, "Listing inventory items");
+            return ResponseEntity.ok(new ApiResponse(true, "Inventory items retrieved successfully",
+                    inventoryService.searchItemsPaged(
+                            categoryId, trackingType, isActive, search, lowStockOnly, page, size, sortBy, sortDir)));
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ApiResponse(false, e.getMessage()));
+        }
+    }
+
     @GetMapping("/items/{id}")
     public ResponseEntity<ApiResponse> getItem(
             HttpServletRequest request,

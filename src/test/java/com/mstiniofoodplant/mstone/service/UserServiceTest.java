@@ -242,5 +242,48 @@ class UserServiceTest {
         assertEquals("Dela Cruz", response.getLastName());
         assertEquals(false, response.isActive());
         verify(usersRepository).save(existingUser);
+        verify(usersRepository).flush();
+    }
+
+    @Test
+    void updateUser_UpdatesEmailAndCaseOnlyEmailChanges() {
+        when(usersRepository.findById(userId)).thenReturn(Optional.of(existingUser));
+        when(usersRepository.findByEmailIgnoreCase("new.email@mstone.local")).thenReturn(Optional.empty());
+        when(usersRepository.save(any(Users.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRolesRepository.findAllByUserId(userId)).thenReturn(List.of());
+
+        UserUpdateRequest request = new UserUpdateRequest();
+        request.setEmail("new.email@mstone.local");
+
+        UserResponse response = userService.updateUser(userId, request);
+
+        assertEquals("new.email@mstone.local", response.getEmail());
+        assertEquals("new.email@mstone.local", existingUser.getEmail());
+
+        // Case-only update should also persist
+        when(usersRepository.findByEmailIgnoreCase("New.Email@mstone.local")).thenReturn(Optional.of(existingUser));
+        UserUpdateRequest caseRequest = new UserUpdateRequest();
+        caseRequest.setEmail("New.Email@mstone.local");
+
+        UserResponse caseResponse = userService.updateUser(userId, caseRequest);
+
+        assertEquals("New.Email@mstone.local", caseResponse.getEmail());
+        verify(usersRepository, times(2)).save(existingUser);
+        verify(usersRepository, times(2)).flush();
+    }
+
+    @Test
+    void updateUser_ThrowsWhenEmailBelongsToAnotherUser() {
+        Users otherUser = new Users();
+        otherUser.setId(UUID.randomUUID());
+        otherUser.setEmail("taken@mstone.local");
+
+        when(usersRepository.findById(userId)).thenReturn(Optional.of(existingUser));
+        when(usersRepository.findByEmailIgnoreCase("taken@mstone.local")).thenReturn(Optional.of(otherUser));
+
+        UserUpdateRequest request = new UserUpdateRequest();
+        request.setEmail("taken@mstone.local");
+
+        assertThrows(IllegalArgumentException.class, () -> userService.updateUser(userId, request));
     }
 }

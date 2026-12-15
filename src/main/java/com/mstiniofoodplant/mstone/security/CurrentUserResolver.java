@@ -273,14 +273,13 @@ public class CurrentUserResolver {
     }
 
     /**
-     * Checks if caller has inventory view privileges (System Admin, ADMIN, CEO, COO, Inventory, Purchasing, Supervisor, Production Supervisor, Finance).
+     * Checks if caller has inventory view privileges (System Admin, ADMIN, CEO, COO, Inventory, Purchasing, Supervisor, Finance).
      */
     public boolean hasInventoryViewAccess(HttpServletRequest request) {
         if (hasInventoryManageAccess(request)) return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("PURCHASING") ||
                roles.contains("SUPERVISOR") ||
-               roles.contains("PRODUCTION_SUPERVISOR") ||
                roles.contains("FINANCE");
     }
 

@@ -9,10 +9,19 @@ import java.util.List;
 @Getter
 @Setter
 public class UserUpdateRequest {
+    @JsonAlias({ "username", "user_name", "userName" })
     private String username;
+
+    @JsonAlias({ "email", "email_address", "emailAddress", "user_email", "userEmail" })
     private String email;
+
+    @JsonAlias({ "firstName", "first_name" })
     private String firstName;
+
+    @JsonAlias({ "middleName", "middle_name" })
     private String middleName;
+
+    @JsonAlias({ "lastName", "last_name" })
     private String lastName;
 
     @JsonAlias({ "role", "roleName", "role_name", "access_type", "user_role", "userRole" })

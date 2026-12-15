@@ -246,6 +246,6 @@ class CurrentUserResolverTest {
         assertTrue(currentUserResolver.hasProductionScheduleAccess(mockRequest));
         assertTrue(currentUserResolver.hasProductionValidationAccess(mockRequest));
         assertTrue(currentUserResolver.hasProductionQaAccess(mockRequest));
-        assertTrue(currentUserResolver.hasInventoryViewAccess(mockRequest));
+        assertFalse(currentUserResolver.hasInventoryViewAccess(mockRequest));
     }
 }

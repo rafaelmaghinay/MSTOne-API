@@ -1,5 +1,6 @@
 package com.mstiniofoodplant.mstone.service;
 
+import com.mstiniofoodplant.mstone.dto.PagedResponse;
 import com.mstiniofoodplant.mstone.dto.inventory.InventoryBalanceResponse;
 import com.mstiniofoodplant.mstone.dto.inventory.InventoryMovementResponse;
 import com.mstiniofoodplant.mstone.dto.inventory.ItemAssetCreateRequest;
@@ -101,6 +102,9 @@ import com.mstiniofoodplant.mstone.dto.inventory.InventoryDashboardResponse;
 import com.mstiniofoodplant.mstone.dto.inventory.InventoryValuationResponse;
 import com.mstiniofoodplant.mstone.dto.inventory.LowStockAlertItemResponse;
 import com.mstiniofoodplant.mstone.dto.inventory.MonthlyTrendResponse;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -468,6 +472,105 @@ public class InventoryService {
     // =========================================================================
     // 4. ITEM MASTERLIST
     // =========================================================================
+
+    public static final int DEFAULT_PAGE_SIZE = 50;
+    public static final int MAX_PAGE_SIZE = 100;
+
+    @Transactional(readOnly = true)
+    public PagedResponse<ItemResponse> searchItemsPaged(
+            UUID categoryId,
+            TrackingType trackingType,
+            Boolean isActive,
+            String search,
+            Boolean lowStockOnly,
+            Integer page,
+            Integer size,
+            String sortBy,
+            String sortDir) {
+        int safePage = (page == null || page < 0) ? 0 : page;
+        int safeSize = (size == null || size <= 0) ? DEFAULT_PAGE_SIZE : Math.min(size, MAX_PAGE_SIZE);
+
+        String resolvedSortKey = normalizeItemSortKey(sortBy);
+        String resolvedSortDir = ("desc".equalsIgnoreCase(sortDir)) ? "desc" : "asc";
+        Sort sort = buildItemSort(resolvedSortKey, resolvedSortDir);
+        Pageable pageable = PageRequest.of(safePage, safeSize, sort);
+
+        String trimmedSearch = (search != null && !search.trim().isEmpty()) ? search.trim() : null;
+        Page<Item> itemsPage = itemRepository.searchItemsPaged(
+                categoryId,
+                trackingType,
+                isActive,
+                trimmedSearch,
+                lowStockOnly,
+                pageable);
+
+        List<Item> pageItems = itemsPage.getContent();
+        Map<UUID, BigDecimal[]> totalsByItemId = loadBalanceTotalsBatch(pageItems);
+
+        List<ItemResponse> content = pageItems.stream()
+                .map(item -> {
+                    BigDecimal[] totals = totalsByItemId.get(item.getId());
+                    BigDecimal onHand = totals != null ? totals[0] : BigDecimal.ZERO;
+                    BigDecimal reserved = totals != null ? totals[1] : BigDecimal.ZERO;
+                    return ItemResponse.fromEntity(item, onHand, reserved);
+                })
+                .collect(Collectors.toList());
+
+        return PagedResponse.fromPage(itemsPage, content, resolvedSortKey, resolvedSortDir);
+    }
+
+    private Map<UUID, BigDecimal[]> loadBalanceTotalsBatch(List<Item> items) {
+        if (items == null || items.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<UUID> itemIds = items.stream()
+                .map(Item::getId)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toList());
+        if (itemIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<Object[]> rows = inventoryBalanceRepository.getTotalsByItemIds(itemIds);
+        if (rows == null || rows.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<UUID, BigDecimal[]> totalsMap = new HashMap<>();
+        for (Object[] row : rows) {
+            if (row != null && row.length >= 3 && row[0] instanceof UUID id) {
+                BigDecimal onHand = row[1] instanceof BigDecimal bd ? bd : BigDecimal.ZERO;
+                BigDecimal reserved = row[2] instanceof BigDecimal bd ? bd : BigDecimal.ZERO;
+                totalsMap.put(id, new BigDecimal[]{onHand, reserved});
+            }
+        }
+        return totalsMap;
+    }
+
+    private String normalizeItemSortKey(String sortBy) {
+        if (sortBy == null || sortBy.trim().isEmpty()) {
+            return "itemCode";
+        }
+        return switch (sortBy.trim()) {
+            case "itemCode", "itemName", "categoryName", "unitName", "trackingType",
+                 "minimumStock", "reorderQuantity", "unitCost", "isActive", "createdAt", "updatedAt" -> sortBy.trim();
+            default -> "itemCode";
+        };
+    }
+
+    private Sort buildItemSort(String sortKey, String sortDir) {
+        Sort.Direction direction = "desc".equalsIgnoreCase(sortDir) ? Sort.Direction.DESC : Sort.Direction.ASC;
+        String entityProperty = switch (sortKey) {
+            case "categoryName" -> "category.categoryName";
+            case "unitName" -> "unit.unitName";
+            default -> sortKey;
+        };
+        if ("itemCode".equals(entityProperty)) {
+            return Sort.by(new Sort.Order(direction, "itemCode"));
+        }
+        return Sort.by(
+                new Sort.Order(direction, entityProperty),
+                new Sort.Order(Sort.Direction.ASC, "itemCode")
+        );
+    }
 
     @Transactional(readOnly = true)
     public List<ItemResponse> searchItems(
