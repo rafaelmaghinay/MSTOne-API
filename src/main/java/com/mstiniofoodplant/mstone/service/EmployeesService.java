@@ -3,6 +3,7 @@ package com.mstiniofoodplant.mstone.service;
 import com.mstiniofoodplant.mstone.dto.EmployeeCreateRequest;
 import com.mstiniofoodplant.mstone.dto.EmployeeResponse;
 import com.mstiniofoodplant.mstone.dto.EmployeeUpdateRequest;
+import com.mstiniofoodplant.mstone.dto.attendance.EmployeeQrResponse;
 import com.mstiniofoodplant.mstone.model.Employees;
 import com.mstiniofoodplant.mstone.model.Department;
 import com.mstiniofoodplant.mstone.repository.DepartmentRepository;
@@ -153,6 +154,7 @@ public class EmployeesService {
         if (request.getPhilhealthNumber() != null) {
             employee.setPhilhealthNumber(request.getPhilhealthNumber().trim());
         }
+        employee.setQrToken(generateQrToken());
         employee.setCreatedAt(now);
         employee.setUpdatedAt(now);
         employee = employeesRepository.save(employee);
@@ -228,6 +230,46 @@ public class EmployeesService {
 
         userEmployeeService.unlinkEmployee(id);
         employeesRepository.delete(employee);
+    }
+
+    @Transactional
+    public EmployeeQrResponse getEmployeeQr(UUID id) {
+        Employees employee = employeesRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Employee not found"));
+        if (employee.getQrToken() == null || employee.getQrToken().trim().isEmpty()) {
+            employee.setQrToken(generateQrToken());
+            employee.setUpdatedAt(LocalDateTime.now());
+            employee = employeesRepository.save(employee);
+        }
+        return toQrResponse(employee);
+    }
+
+    @Transactional
+    public EmployeeQrResponse regenerateEmployeeQr(UUID id) {
+        Employees employee = employeesRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Employee not found"));
+        employee.setQrToken(generateQrToken());
+        employee.setUpdatedAt(LocalDateTime.now());
+        employee = employeesRepository.save(employee);
+        return toQrResponse(employee);
+    }
+
+    private EmployeeQrResponse toQrResponse(Employees employee) {
+        String fullName = ((employee.getFirstName() != null ? employee.getFirstName() : "")
+                + " "
+                + (employee.getLastName() != null ? employee.getLastName() : "")).trim();
+        return new EmployeeQrResponse(
+                employee.getId(),
+                employee.getEmployeeNumber(),
+                fullName,
+                employee.getDeptName(),
+                employee.getRole(),
+                employee.getEmploymentStatus(),
+                employee.getQrToken());
+    }
+
+    private String generateQrToken() {
+        return "MSTONE-" + UUID.randomUUID().toString().replace("-", "").toUpperCase();
     }
 
     private EmployeeResponse toResponse(Employees employee) {

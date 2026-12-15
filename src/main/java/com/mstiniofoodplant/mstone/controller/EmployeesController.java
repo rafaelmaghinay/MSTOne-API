@@ -131,4 +131,40 @@ public class EmployeesController {
                     .body(new ApiResponse(false, exception.getMessage()));
         }
     }
+
+    @GetMapping("/{id}/qr")
+    public ResponseEntity<ApiResponse> getEmployeeQr(
+            HttpServletRequest request,
+            @PathVariable UUID id) {
+        try {
+            currentUserResolver.requireHrManageAccess(request, "Viewing employee QR badge");
+            return ResponseEntity.ok(new ApiResponse(
+                    true, "Employee QR badge retrieved successfully",
+                    employeesService.getEmployeeQr(id)));
+        } catch (AccessDeniedException exception) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(new ApiResponse(false, exception.getMessage()));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new ApiResponse(false, exception.getMessage()));
+        }
+    }
+
+    @PostMapping("/{id}/qr/regenerate")
+    public ResponseEntity<ApiResponse> regenerateEmployeeQr(
+            HttpServletRequest request,
+            @PathVariable UUID id) {
+        try {
+            currentUserResolver.requireHrManageAccess(request, "Regenerating employee QR badge");
+            return ResponseEntity.ok(new ApiResponse(
+                    true, "Employee QR badge regenerated successfully",
+                    employeesService.regenerateEmployeeQr(id)));
+        } catch (AccessDeniedException exception) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(new ApiResponse(false, exception.getMessage()));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new ApiResponse(false, exception.getMessage()));
+        }
+    }
 }

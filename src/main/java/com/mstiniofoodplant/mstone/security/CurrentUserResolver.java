@@ -160,6 +160,7 @@ public class CurrentUserResolver {
                 roles.add("INVENTORY");
                 roles.add("STOCK_CUSTODIAN");
                 roles.add("FINANCE");
+                roles.add("GMP_CHECKER");
             }
         } catch (AccessDeniedException ignored) {
             // Unauthenticated or anonymous
@@ -182,6 +183,7 @@ public class CurrentUserResolver {
         if (raw.equals("STOCKCUSTODIAN") || raw.equals("CUSTODIAN") || raw.equals("BIRDSTOCKCUSTODIAN")) return "STOCK_CUSTODIAN";
         if (raw.equals("FINANCE") || raw.equals("ACCOUNTING")) return "FINANCE";
         if (raw.equals("PURCHASING")) return "PURCHASING";
+        if (raw.equals("GMPCHECKER") || raw.equals("GMP")) return "GMP_CHECKER";
         if (raw.equals("EMPLOYEE")) return "EMPLOYEE";
         if (isMatchingSuperUserRole(roleName)) return "SUPERUSER";
         return roleName.trim().toUpperCase();
@@ -658,6 +660,97 @@ public class CurrentUserResolver {
                 throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
             throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to HR, Inventory, Supervisors, or Management. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    // =========================================================================
+    // QR ATTENDANCE & GMP HYGIENE CHECKER PERMISSIONS
+    // =========================================================================
+
+    /**
+     * Checks if caller can scan employee QR attendance and submit GMP hygiene checks.
+     * Allowed: GMP Checker, System Admin.
+     */
+    public boolean hasAttendanceScanAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("GMP_CHECKER");
+    }
+
+    public void requireAttendanceScanAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasAttendanceScanAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to GMP Checker or System Admin. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Checks if caller can view the daily employee attendance table, scan logs, and exports.
+     * Allowed: HR, CEO, COO, Production Supervisor, Supervisor, System Admin.
+     */
+    public boolean hasAttendanceViewAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("HR") ||
+               roles.contains("CEO") ||
+               roles.contains("COO") ||
+               roles.contains("PRODUCTION_SUPERVISOR") ||
+               roles.contains("SUPERVISOR");
+    }
+
+    public void requireAttendanceViewAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasAttendanceViewAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to HR, Supervisors, or Management. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Checks if caller can manually adjust employee attendance records.
+     * Allowed: HR, CEO, COO, System Admin.
+     */
+    public boolean hasAttendanceManageAccess(HttpServletRequest request) {
+        return hasHrManageAccess(request);
+    }
+
+    public void requireAttendanceManageAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasAttendanceManageAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to HR or Management. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Checks if caller can read GMP hygiene checklist items (GMP Checker, Attendance viewers, System Admin).
+     */
+    public boolean hasGmpChecklistReadAccess(HttpServletRequest request) {
+        return hasAttendanceScanAccess(request) || hasAttendanceViewAccess(request);
+    }
+
+    public void requireGmpChecklistReadAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasGmpChecklistReadAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to GMP Checker, HR, Supervisors, or Management. Your role (" + role + ") does not have permission.");
         }
     }
 }

@@ -11,7 +11,10 @@ import java.util.UUID;
 public interface EmployeesRepository extends JpaRepository<Employees, UUID> {
     Optional<Employees> findByEmail(String email);
     Optional<Employees> findByEmailIgnoreCase(String email);
+    Optional<Employees> findByQrToken(String qrToken);
+    Optional<Employees> findByEmployeeNumberIgnoreCase(String employeeNumber);
     boolean existsByEmployeeNumberIgnoreCase(String employeeNumber);
+    long countByEmploymentStatusIgnoreCase(String employmentStatus);
 
     @Query("SELECT e.employeeNumber FROM Employees e WHERE e.employeeNumber IS NOT NULL")
     List<String> findAllEmployeeNumbers();

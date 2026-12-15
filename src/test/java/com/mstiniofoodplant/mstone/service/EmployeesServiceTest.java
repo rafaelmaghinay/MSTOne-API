@@ -339,4 +339,28 @@ class EmployeesServiceTest {
                 IllegalArgumentException.class,
                 () -> com.mstiniofoodplant.mstone.enums.Gender.fromValue("UNKNOWN"));
     }
+
+    @Test
+    void getAndRegenerateEmployeeQr_GeneratesAndRotatesQrToken() {
+        Employees existing = new Employees();
+        existing.setId(employeeId);
+        existing.setEmployeeNumber("EMP-4001");
+        existing.setFirstName("Elena");
+        existing.setLastName("Gomez");
+        existing.setRole("Line Worker");
+        existing.setQrToken(null);
+
+        when(employeesRepository.findById(employeeId)).thenReturn(Optional.of(existing));
+        when(employeesRepository.save(any(Employees.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var firstQr = employeesService.getEmployeeQr(employeeId);
+        assertNotNull(firstQr.getQrToken());
+        assertFalse(firstQr.getQrToken().isBlank());
+        assertEquals("EMP-4001", firstQr.getEmployeeNumber());
+
+        String oldToken = firstQr.getQrToken();
+        var rotatedQr = employeesService.regenerateEmployeeQr(employeeId);
+        assertNotNull(rotatedQr.getQrToken());
+        assertFalse(oldToken.equals(rotatedQr.getQrToken()));
+    }
 }

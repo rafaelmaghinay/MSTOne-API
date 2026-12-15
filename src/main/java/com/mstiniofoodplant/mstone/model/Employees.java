@@ -71,6 +71,9 @@ public class Employees {
     @Column(name = "philhealth_number", length = 30)
     private String philhealthNumber;
 
+    @Column(name = "qr_token", length = 64, unique = true)
+    private String qrToken;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
@@ -228,5 +231,13 @@ public class Employees {
 
     public void setGender(Gender gender) {
         this.gender = gender;
+    }
+
+    public String getQrToken() {
+        return qrToken;
+    }
+
+    public void setQrToken(String qrToken) {
+        this.qrToken = qrToken;
     }
 }

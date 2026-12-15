@@ -248,4 +248,70 @@ class CurrentUserResolverTest {
         assertTrue(currentUserResolver.hasProductionQaAccess(mockRequest));
         assertFalse(currentUserResolver.hasInventoryViewAccess(mockRequest));
     }
+
+    @Test
+    void gmpCheckerRole_CanScanAndReadChecklistButCannotViewOrManageAttendanceTable() {
+        when(mockRequest.getHeader("Authorization")).thenReturn("Bearer " + validToken);
+        when(jwtTokenProvider.validateToken(validToken)).thenReturn(true);
+        when(jwtTokenProvider.getUserIdFromToken(validToken)).thenReturn(userId);
+
+        User_Roles ur = new User_Roles();
+        ur.setUserId(userId);
+        ur.setRoleId(50L);
+        Roles gmpRole = new Roles();
+        gmpRole.setId(50L);
+        gmpRole.setRoleName("GMP Checker");
+
+        when(userRolesRepository.findAllByUserId(userId)).thenReturn(List.of(ur));
+        when(rolesRepository.findById(50L)).thenReturn(Optional.of(gmpRole));
+
+        assertTrue(currentUserResolver.hasAttendanceScanAccess(mockRequest));
+        assertTrue(currentUserResolver.hasGmpChecklistReadAccess(mockRequest));
+        assertFalse(currentUserResolver.hasAttendanceViewAccess(mockRequest));
+        assertFalse(currentUserResolver.hasAttendanceManageAccess(mockRequest));
+    }
+
+    @Test
+    void productionSupervisorRole_CanViewAttendanceButCannotScanOrAdjust() {
+        when(mockRequest.getHeader("Authorization")).thenReturn("Bearer " + validToken);
+        when(jwtTokenProvider.validateToken(validToken)).thenReturn(true);
+        when(jwtTokenProvider.getUserIdFromToken(validToken)).thenReturn(userId);
+
+        User_Roles ur = new User_Roles();
+        ur.setUserId(userId);
+        ur.setRoleId(51L);
+        Roles supRole = new Roles();
+        supRole.setId(51L);
+        supRole.setRoleName("Production Supervisor");
+
+        when(userRolesRepository.findAllByUserId(userId)).thenReturn(List.of(ur));
+        when(rolesRepository.findById(51L)).thenReturn(Optional.of(supRole));
+
+        assertTrue(currentUserResolver.hasAttendanceViewAccess(mockRequest));
+        assertTrue(currentUserResolver.hasGmpChecklistReadAccess(mockRequest));
+        assertFalse(currentUserResolver.hasAttendanceScanAccess(mockRequest));
+        assertFalse(currentUserResolver.hasAttendanceManageAccess(mockRequest));
+    }
+
+    @Test
+    void hrRole_CanViewAndManageAttendanceButCannotScanWithoutGmpRole() {
+        when(mockRequest.getHeader("Authorization")).thenReturn("Bearer " + validToken);
+        when(jwtTokenProvider.validateToken(validToken)).thenReturn(true);
+        when(jwtTokenProvider.getUserIdFromToken(validToken)).thenReturn(userId);
+
+        User_Roles ur = new User_Roles();
+        ur.setUserId(userId);
+        ur.setRoleId(52L);
+        Roles hrRole = new Roles();
+        hrRole.setId(52L);
+        hrRole.setRoleName("HR");
+
+        when(userRolesRepository.findAllByUserId(userId)).thenReturn(List.of(ur));
+        when(rolesRepository.findById(52L)).thenReturn(Optional.of(hrRole));
+
+        assertTrue(currentUserResolver.hasAttendanceViewAccess(mockRequest));
+        assertTrue(currentUserResolver.hasAttendanceManageAccess(mockRequest));
+        assertTrue(currentUserResolver.hasGmpChecklistReadAccess(mockRequest));
+        assertFalse(currentUserResolver.hasAttendanceScanAccess(mockRequest));
+    }
 }
