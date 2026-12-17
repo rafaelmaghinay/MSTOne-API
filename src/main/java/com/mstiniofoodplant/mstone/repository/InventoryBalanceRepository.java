@@ -33,6 +33,16 @@ public interface InventoryBalanceRepository extends JpaRepository<InventoryBalan
            "FROM InventoryBalance b WHERE b.item.id IN :itemIds GROUP BY b.item.id")
     List<Object[]> getTotalsByItemIds(@Param("itemIds") List<UUID> itemIds);
 
+    @Query("SELECT b.item.id, COALESCE(SUM(b.quantityOnHand), 0), COALESCE(SUM(b.quantityReserved), 0) " +
+           "FROM InventoryBalance b WHERE b.item.isActive = true GROUP BY b.item.id")
+    List<Object[]> getTotalsForAllActiveItems();
+
+    @Query("SELECT b FROM InventoryBalance b " +
+           "LEFT JOIN FETCH b.location l " +
+           "LEFT JOIN FETCH l.warehouse " +
+           "WHERE b.item.id IN :itemIds")
+    List<InventoryBalance> findAllWithLocationByItemIdIn(@Param("itemIds") List<UUID> itemIds);
+
     default List<InventoryBalance> searchBalances(
             UUID itemId,
             UUID locationId,

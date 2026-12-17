@@ -2417,6 +2417,7 @@ public class InventoryService {
     public InventoryDashboardResponse getInventoryDashboard() {
         List<Item> activeItems = itemRepository.findAllByIsActive(true);
         long totalActive = activeItems.size();
+        Map<UUID, BigDecimal[]> totalsByItemId = loadActiveItemBalanceTotals();
 
         BigDecimal totalAvailableStock = BigDecimal.ZERO;
         BigDecimal totalStockOnHand = BigDecimal.ZERO;
@@ -2424,31 +2425,15 @@ public class InventoryService {
         long outOfStockCount = 0;
         long lowStockCount = 0;
 
-        List<LowStockAlertItemResponse> alertList = new ArrayList<>();
+        List<LowStockAlertItemResponse> topAlerts = new ArrayList<>(10);
+        List<UUID> topAlertItemIds = new ArrayList<>(10);
 
         for (Item item : activeItems) {
-            List<InventoryBalance> balances = inventoryBalanceRepository.findAllByItemId(item.getId());
-            BigDecimal itemOnHand = BigDecimal.ZERO;
-            BigDecimal itemReserved = BigDecimal.ZERO;
-
-            List<LowStockAlertItemResponse.LocationStockSummary> locSummaries = new ArrayList<>();
-            for (InventoryBalance b : balances) {
-                BigDecimal bOnHand = b.getQuantityOnHand() != null ? b.getQuantityOnHand() : BigDecimal.ZERO;
-                BigDecimal bReserved = b.getQuantityReserved() != null ? b.getQuantityReserved() : BigDecimal.ZERO;
-                itemOnHand = itemOnHand.add(bOnHand);
-                itemReserved = itemReserved.add(bReserved);
-
-                locSummaries.add(LowStockAlertItemResponse.LocationStockSummary.builder()
-                        .locationId(b.getLocation() != null ? b.getLocation().getId() : null)
-                        .locationName(b.getLocation() != null ? b.getLocation().getLocationName() : null)
-                        .warehouseName(b.getLocation() != null && b.getLocation().getWarehouse() != null
-                                ? b.getLocation().getWarehouse().getWarehouseName() : null)
-                        .quantityOnHand(bOnHand)
-                        .quantityAvailable(bOnHand.subtract(bReserved))
-                        .build());
-            }
-
+            BigDecimal[] totals = totalsByItemId.get(item.getId());
+            BigDecimal itemOnHand = totals != null ? totals[0] : BigDecimal.ZERO;
+            BigDecimal itemReserved = totals != null ? totals[1] : BigDecimal.ZERO;
             BigDecimal itemAvailable = itemOnHand.subtract(itemReserved);
+
             totalStockOnHand = totalStockOnHand.add(itemOnHand);
             totalAvailableStock = totalAvailableStock.add(itemAvailable);
 
@@ -2457,23 +2442,18 @@ public class InventoryService {
 
             BigDecimal minStock = item.getMinimumStock() != null ? item.getMinimumStock() : BigDecimal.ZERO;
 
+            String alertLevel = null;
             if (itemAvailable.compareTo(BigDecimal.ZERO) <= 0) {
                 outOfStockCount++;
-                alertList.add(LowStockAlertItemResponse.builder()
-                        .itemId(item.getId())
-                        .itemCode(item.getItemCode())
-                        .itemName(item.getItemName())
-                        .categoryName(item.getCategory() != null ? item.getCategory().getCategoryName() : null)
-                        .unitAbbreviation(item.getUnit() != null ? item.getUnit().getUnitCode() : null)
-                        .availableQuantity(itemAvailable)
-                        .minimumStock(minStock)
-                        .reorderQuantity(item.getReorderQuantity())
-                        .alertLevel("CRITICAL")
-                        .locations(locSummaries)
-                        .build());
+                alertLevel = "CRITICAL";
             } else if (itemAvailable.compareTo(minStock) <= 0) {
                 lowStockCount++;
-                alertList.add(LowStockAlertItemResponse.builder()
+                alertLevel = "LOW";
+            }
+
+            if (alertLevel != null && topAlerts.size() < 10) {
+                topAlertItemIds.add(item.getId());
+                topAlerts.add(LowStockAlertItemResponse.builder()
                         .itemId(item.getId())
                         .itemCode(item.getItemCode())
                         .itemName(item.getItemName())
@@ -2482,28 +2462,48 @@ public class InventoryService {
                         .availableQuantity(itemAvailable)
                         .minimumStock(minStock)
                         .reorderQuantity(item.getReorderQuantity())
-                        .alertLevel("LOW")
-                        .locations(locSummaries)
+                        .alertLevel(alertLevel)
+                        .locations(new ArrayList<>())
                         .build());
             }
         }
 
-        // Company assets metrics
-        long totalAssets = itemAssetRepository.count();
-        long availableAssets = itemAssetRepository.countByAssetStatus(AssetStatus.AVAILABLE);
-        long issuedAssets = itemAssetRepository.countByAssetStatus(AssetStatus.ISSUED);
-        long underRepairAssets = itemAssetRepository.countByAssetStatus(AssetStatus.UNDER_REPAIR);
-        long damagedAssets = itemAssetRepository.countByCondition(AssetCondition.DAMAGED);
+        // Batch-load location summaries ONLY for the top 10 alert items shown on the dashboard
+        if (!topAlertItemIds.isEmpty()) {
+            Map<UUID, List<LowStockAlertItemResponse.LocationStockSummary>> locationsByItemId =
+                    loadLocationSummariesByItemIds(topAlertItemIds);
+            for (LowStockAlertItemResponse alert : topAlerts) {
+                alert.setLocations(locationsByItemId.getOrDefault(alert.getItemId(), Collections.emptyList()));
+            }
+        }
 
-        // Recent 10 activities
-        List<InventoryMovementResponse> recentMovements = inventoryMovementRepository.findAll(
-                Sort.by(Sort.Direction.DESC, "movementDate", "createdAt"))
+        // Company assets metrics (single aggregated query instead of 5 COUNT queries)
+        long totalAssets = 0L;
+        long availableAssets = 0L;
+        long issuedAssets = 0L;
+        long underRepairAssets = 0L;
+        long damagedAssets = 0L;
+        List<Object[]> assetSummaryRows = itemAssetRepository.getAssetSummaryCounts();
+        if (assetSummaryRows != null && !assetSummaryRows.isEmpty() && assetSummaryRows.get(0) != null) {
+            Object[] row = assetSummaryRows.get(0);
+            if (row.length >= 5) {
+                totalAssets = toLong(row[0]);
+                availableAssets = toLong(row[1]);
+                issuedAssets = toLong(row[2]);
+                underRepairAssets = toLong(row[3]);
+                damagedAssets = toLong(row[4]);
+            }
+        }
+
+        // Recent 10 activities (true SQL LIMIT 10 with EntityGraph instead of loading full table)
+        List<InventoryMovement> recentMovementEntities =
+                inventoryMovementRepository.findRecentMovements(PageRequest.of(0, 10));
+        List<InventoryMovementResponse> recentMovements = (recentMovementEntities != null ? recentMovementEntities : Collections.<InventoryMovement>emptyList())
                 .stream()
-                .limit(10)
                 .map(InventoryMovementResponse::fromEntity)
                 .collect(Collectors.toList());
 
-        // Monthly receiving and issuance trends (past 6 months)
+        // Monthly receiving and issuance trends (past 6 months via SQL GROUP BY)
         LocalDate pastDate = LocalDate.now().minusMonths(5).withDayOfMonth(1);
         List<MonthlyTrendResponse> receivingTrends = computeReceivingTrends(pastDate);
         List<MonthlyTrendResponse> issuanceTrends = computeIssuanceTrends(pastDate);
@@ -2520,51 +2520,109 @@ public class InventoryService {
                 .issuedAssetCount(issuedAssets)
                 .underRepairAssetCount(underRepairAssets)
                 .damagedAssetCount(damagedAssets)
-                .lowStockAlerts(alertList.stream().limit(10).collect(Collectors.toList()))
+                .lowStockAlerts(topAlerts)
                 .recentActivities(recentMovements)
                 .monthlyReceivingTrends(receivingTrends)
                 .monthlyIssuanceTrends(issuanceTrends)
                 .build();
     }
 
-    private List<MonthlyTrendResponse> computeReceivingTrends(LocalDate fromDate) {
-        List<StockReceipt> receipts = stockReceiptRepository.searchReceipts(
-                StockReceiptStatus.RECEIVED, null, null, fromDate, null, null);
+    private Map<UUID, BigDecimal[]> loadActiveItemBalanceTotals() {
+        List<Object[]> rows = inventoryBalanceRepository.getTotalsForAllActiveItems();
+        if (rows == null || rows.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<UUID, BigDecimal[]> totalsMap = new HashMap<>(rows.size() * 2);
+        for (Object[] row : rows) {
+            if (row != null && row.length >= 3 && row[0] instanceof UUID id) {
+                totalsMap.put(id, new BigDecimal[]{toBigDecimal(row[1]), toBigDecimal(row[2])});
+            }
+        }
+        return totalsMap;
+    }
 
+    private Map<UUID, List<LowStockAlertItemResponse.LocationStockSummary>> loadLocationSummariesByItemIds(
+            List<UUID> itemIds) {
+        if (itemIds == null || itemIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<InventoryBalance> balances = inventoryBalanceRepository.findAllWithLocationByItemIdIn(itemIds);
+        if (balances == null || balances.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<UUID, List<LowStockAlertItemResponse.LocationStockSummary>> map = new HashMap<>();
+        for (InventoryBalance b : balances) {
+            if (b.getItem() == null || b.getItem().getId() == null) {
+                continue;
+            }
+            BigDecimal bOnHand = b.getQuantityOnHand() != null ? b.getQuantityOnHand() : BigDecimal.ZERO;
+            BigDecimal bReserved = b.getQuantityReserved() != null ? b.getQuantityReserved() : BigDecimal.ZERO;
+            map.computeIfAbsent(b.getItem().getId(), k -> new ArrayList<>())
+                    .add(LowStockAlertItemResponse.LocationStockSummary.builder()
+                            .locationId(b.getLocation() != null ? b.getLocation().getId() : null)
+                            .locationName(b.getLocation() != null ? b.getLocation().getLocationName() : null)
+                            .warehouseName(b.getLocation() != null && b.getLocation().getWarehouse() != null
+                                    ? b.getLocation().getWarehouse().getWarehouseName() : null)
+                            .quantityOnHand(bOnHand)
+                            .quantityAvailable(bOnHand.subtract(bReserved))
+                            .build());
+        }
+        return map;
+    }
+
+    private long toLong(Object value) {
+        return value instanceof Number n ? n.longValue() : 0L;
+    }
+
+    private BigDecimal toBigDecimal(Object value) {
+        if (value instanceof BigDecimal bd) {
+            return bd;
+        }
+        if (value instanceof Number n) {
+            return BigDecimal.valueOf(n.doubleValue());
+        }
+        return BigDecimal.ZERO;
+    }
+
+    private List<MonthlyTrendResponse> computeReceivingTrends(LocalDate fromDate) {
         Map<YearMonth, MonthlyTrendResponse> trendMap = new TreeMap<>();
-        // Initialize past 6 months
         YearMonth currentYm = YearMonth.now();
         for (int i = 5; i >= 0; i--) {
             YearMonth ym = currentYm.minusMonths(i);
             trendMap.put(ym, new MonthlyTrendResponse(ym.toString(), 0L, BigDecimal.ZERO, BigDecimal.ZERO));
         }
 
-        for (StockReceipt r : receipts) {
-            if (r.getDeliveryDate() == null) continue;
-            YearMonth ym = YearMonth.from(r.getDeliveryDate());
-            MonthlyTrendResponse trend = trendMap.get(ym);
-            if (trend != null) {
-                trend.setTransactionCount(trend.getTransactionCount() + 1);
-                BigDecimal amount = r.getTotalAmount() != null ? r.getTotalAmount() : BigDecimal.ZERO;
-                trend.setTotalAmount(trend.getTotalAmount().add(amount).setScale(2, RoundingMode.HALF_UP));
-
-                BigDecimal receiptQty = BigDecimal.ZERO;
-                if (r.getItems() != null) {
-                    for (StockReceiptItem it : r.getItems()) {
-                        BigDecimal q = it.getAcceptedQuantity() != null ? it.getAcceptedQuantity() : BigDecimal.ZERO;
-                        receiptQty = receiptQty.add(q);
+        List<Object[]> receiptRows = stockReceiptRepository.aggregateMonthlyReceipts(StockReceiptStatus.RECEIVED, fromDate);
+        if (receiptRows != null) {
+            for (Object[] row : receiptRows) {
+                if (row != null && row.length >= 4 && row[0] instanceof Number y && row[1] instanceof Number m) {
+                    YearMonth ym = YearMonth.of(y.intValue(), m.intValue());
+                    MonthlyTrendResponse trend = trendMap.get(ym);
+                    if (trend != null) {
+                        trend.setTransactionCount(toLong(row[2]));
+                        trend.setTotalAmount(toBigDecimal(row[3]).setScale(2, RoundingMode.HALF_UP));
                     }
                 }
-                trend.setTotalQuantity(trend.getTotalQuantity().add(receiptQty).setScale(2, RoundingMode.HALF_UP));
             }
         }
+
+        List<Object[]> qtyRows = stockReceiptItemRepository.aggregateMonthlyAcceptedQuantities(StockReceiptStatus.RECEIVED, fromDate);
+        if (qtyRows != null) {
+            for (Object[] row : qtyRows) {
+                if (row != null && row.length >= 3 && row[0] instanceof Number y && row[1] instanceof Number m) {
+                    YearMonth ym = YearMonth.of(y.intValue(), m.intValue());
+                    MonthlyTrendResponse trend = trendMap.get(ym);
+                    if (trend != null) {
+                        trend.setTotalQuantity(toBigDecimal(row[2]).setScale(2, RoundingMode.HALF_UP));
+                    }
+                }
+            }
+        }
+
         return new ArrayList<>(trendMap.values());
     }
 
     private List<MonthlyTrendResponse> computeIssuanceTrends(LocalDate fromDate) {
-        List<StockIssuance> issuances = stockIssuanceRepository.searchIssuances(
-                null, null, null, fromDate, null, null);
-
         Map<YearMonth, MonthlyTrendResponse> trendMap = new TreeMap<>();
         YearMonth currentYm = YearMonth.now();
         for (int i = 5; i >= 0; i--) {
@@ -2572,61 +2630,49 @@ public class InventoryService {
             trendMap.put(ym, new MonthlyTrendResponse(ym.toString(), 0L, BigDecimal.ZERO, BigDecimal.ZERO));
         }
 
-        for (StockIssuance iss : issuances) {
-            if (iss.getStatus() == StockIssuanceStatus.DRAFT || iss.getStatus() == StockIssuanceStatus.CANCELLED) {
-                continue;
-            }
-            if (iss.getIssuanceDate() == null) continue;
-            YearMonth ym = YearMonth.from(iss.getIssuanceDate());
-            MonthlyTrendResponse trend = trendMap.get(ym);
-            if (trend != null) {
-                trend.setTransactionCount(trend.getTransactionCount() + 1);
-                BigDecimal issQty = BigDecimal.ZERO;
-                BigDecimal issAmt = BigDecimal.ZERO;
+        List<StockIssuanceStatus> excludedStatuses = List.of(StockIssuanceStatus.DRAFT, StockIssuanceStatus.CANCELLED);
 
-                if (iss.getItems() != null) {
-                    for (StockIssuanceItem it : iss.getItems()) {
-                        BigDecimal q = it.getQuantityIssued() != null ? it.getQuantityIssued() : BigDecimal.ZERO;
-                        issQty = issQty.add(q);
-                        BigDecimal cost = (it.getItem() != null && it.getItem().getUnitCost() != null)
-                                ? it.getItem().getUnitCost() : BigDecimal.ZERO;
-                        issAmt = issAmt.add(q.multiply(cost));
+        List<Object[]> countRows = stockIssuanceRepository.aggregateMonthlyIssuanceCounts(excludedStatuses, fromDate);
+        if (countRows != null) {
+            for (Object[] row : countRows) {
+                if (row != null && row.length >= 3 && row[0] instanceof Number y && row[1] instanceof Number m) {
+                    YearMonth ym = YearMonth.of(y.intValue(), m.intValue());
+                    MonthlyTrendResponse trend = trendMap.get(ym);
+                    if (trend != null) {
+                        trend.setTransactionCount(toLong(row[2]));
                     }
                 }
-                trend.setTotalQuantity(trend.getTotalQuantity().add(issQty).setScale(2, RoundingMode.HALF_UP));
-                trend.setTotalAmount(trend.getTotalAmount().add(issAmt).setScale(2, RoundingMode.HALF_UP));
             }
         }
+
+        List<Object[]> itemRows = stockIssuanceItemRepository.aggregateMonthlyIssuanceQuantitiesAndAmounts(excludedStatuses, fromDate);
+        if (itemRows != null) {
+            for (Object[] row : itemRows) {
+                if (row != null && row.length >= 4 && row[0] instanceof Number y && row[1] instanceof Number m) {
+                    YearMonth ym = YearMonth.of(y.intValue(), m.intValue());
+                    MonthlyTrendResponse trend = trendMap.get(ym);
+                    if (trend != null) {
+                        trend.setTotalQuantity(toBigDecimal(row[2]).setScale(2, RoundingMode.HALF_UP));
+                        trend.setTotalAmount(toBigDecimal(row[3]).setScale(2, RoundingMode.HALF_UP));
+                    }
+                }
+            }
+        }
+
         return new ArrayList<>(trendMap.values());
     }
 
     @Transactional(readOnly = true)
     public List<LowStockAlertItemResponse> getLowStockAlerts(String alertLevel) {
         List<Item> activeItems = itemRepository.findAllByIsActive(true);
+        Map<UUID, BigDecimal[]> totalsByItemId = loadActiveItemBalanceTotals();
         List<LowStockAlertItemResponse> results = new ArrayList<>();
+        List<UUID> matchedItemIds = new ArrayList<>();
 
         for (Item item : activeItems) {
-            List<InventoryBalance> balances = inventoryBalanceRepository.findAllByItemId(item.getId());
-            BigDecimal itemOnHand = BigDecimal.ZERO;
-            BigDecimal itemReserved = BigDecimal.ZERO;
-
-            List<LowStockAlertItemResponse.LocationStockSummary> locSummaries = new ArrayList<>();
-            for (InventoryBalance b : balances) {
-                BigDecimal bOnHand = b.getQuantityOnHand() != null ? b.getQuantityOnHand() : BigDecimal.ZERO;
-                BigDecimal bReserved = b.getQuantityReserved() != null ? b.getQuantityReserved() : BigDecimal.ZERO;
-                itemOnHand = itemOnHand.add(bOnHand);
-                itemReserved = itemReserved.add(bReserved);
-
-                locSummaries.add(LowStockAlertItemResponse.LocationStockSummary.builder()
-                        .locationId(b.getLocation() != null ? b.getLocation().getId() : null)
-                        .locationName(b.getLocation() != null ? b.getLocation().getLocationName() : null)
-                        .warehouseName(b.getLocation() != null && b.getLocation().getWarehouse() != null
-                                ? b.getLocation().getWarehouse().getWarehouseName() : null)
-                        .quantityOnHand(bOnHand)
-                        .quantityAvailable(bOnHand.subtract(bReserved))
-                        .build());
-            }
-
+            BigDecimal[] totals = totalsByItemId.get(item.getId());
+            BigDecimal itemOnHand = totals != null ? totals[0] : BigDecimal.ZERO;
+            BigDecimal itemReserved = totals != null ? totals[1] : BigDecimal.ZERO;
             BigDecimal itemAvailable = itemOnHand.subtract(itemReserved);
             BigDecimal minStock = item.getMinimumStock() != null ? item.getMinimumStock() : BigDecimal.ZERO;
 
@@ -2639,6 +2685,7 @@ public class InventoryService {
 
             if (level != null) {
                 if (alertLevel == null || alertLevel.trim().isEmpty() || alertLevel.equalsIgnoreCase(level)) {
+                    matchedItemIds.add(item.getId());
                     results.add(LowStockAlertItemResponse.builder()
                             .itemId(item.getId())
                             .itemCode(item.getItemCode())
@@ -2649,11 +2696,20 @@ public class InventoryService {
                             .minimumStock(minStock)
                             .reorderQuantity(item.getReorderQuantity())
                             .alertLevel(level)
-                            .locations(locSummaries)
+                            .locations(new ArrayList<>())
                             .build());
                 }
             }
         }
+
+        if (!matchedItemIds.isEmpty()) {
+            Map<UUID, List<LowStockAlertItemResponse.LocationStockSummary>> locationsByItemId =
+                    loadLocationSummariesByItemIds(matchedItemIds);
+            for (LowStockAlertItemResponse alert : results) {
+                alert.setLocations(locationsByItemId.getOrDefault(alert.getItemId(), Collections.emptyList()));
+            }
+        }
+
         return results;
     }
 

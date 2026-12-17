@@ -10,6 +10,8 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
@@ -24,6 +26,14 @@ public interface StockReceiptRepository extends JpaRepository<StockReceipt, UUID
     boolean existsByReceiptNumberIgnoreCase(String receiptNumber);
 
     long countByReceiptNumberStartingWith(String prefix);
+
+    @Query("SELECT YEAR(r.deliveryDate), MONTH(r.deliveryDate), COUNT(r), COALESCE(SUM(r.totalAmount), 0) " +
+           "FROM StockReceipt r " +
+           "WHERE r.status = :status AND r.deliveryDate >= :fromDate " +
+           "GROUP BY YEAR(r.deliveryDate), MONTH(r.deliveryDate)")
+    List<Object[]> aggregateMonthlyReceipts(
+            @Param("status") StockReceiptStatus status,
+            @Param("fromDate") LocalDate fromDate);
 
     @Override
     @EntityGraph(attributePaths = {"warehouse", "receivedBy", "purchasedBy"})

@@ -1030,17 +1030,27 @@ class InventoryServiceTest {
         InventoryBalance b1 = new InventoryBalance(item1, loc, new BigDecimal("8.00"));
         InventoryBalance b2 = new InventoryBalance(item2, loc, BigDecimal.ZERO);
 
+        java.time.YearMonth currentYm = java.time.YearMonth.now();
+
         when(itemRepository.findAllByIsActive(true)).thenReturn(List.of(item1, item2));
-        when(inventoryBalanceRepository.findAllByItemId(item1.getId())).thenReturn(List.of(b1));
-        when(inventoryBalanceRepository.findAllByItemId(item2.getId())).thenReturn(List.of(b2));
-        when(itemAssetRepository.count()).thenReturn(10L);
-        when(itemAssetRepository.countByAssetStatus(AssetStatus.AVAILABLE)).thenReturn(6L);
-        when(itemAssetRepository.countByAssetStatus(AssetStatus.ISSUED)).thenReturn(4L);
-        when(itemAssetRepository.countByAssetStatus(AssetStatus.UNDER_REPAIR)).thenReturn(0L);
-        when(itemAssetRepository.countByCondition(AssetCondition.DAMAGED)).thenReturn(1L);
-        when(inventoryMovementRepository.findAll(any(Sort.class))).thenReturn(Collections.emptyList());
-        when(stockReceiptRepository.searchReceipts(any(), any(), any(), any(), any(), any())).thenReturn(Collections.emptyList());
-        when(stockIssuanceRepository.searchIssuances(any(), any(), any(), any(), any(), any())).thenReturn(Collections.emptyList());
+        when(inventoryBalanceRepository.getTotalsForAllActiveItems()).thenReturn(List.of(
+                new Object[]{item1.getId(), new BigDecimal("8.00"), BigDecimal.ZERO},
+                new Object[]{item2.getId(), BigDecimal.ZERO, BigDecimal.ZERO}
+        ));
+        when(inventoryBalanceRepository.findAllWithLocationByItemIdIn(List.of(item1.getId(), item2.getId())))
+                .thenReturn(List.of(b1, b2));
+        when(itemAssetRepository.getAssetSummaryCounts())
+                .thenReturn(Collections.singletonList(new Object[]{10L, 6L, 4L, 0L, 1L}));
+        when(inventoryMovementRepository.findRecentMovements(any(Pageable.class)))
+                .thenReturn(Collections.emptyList());
+        when(stockReceiptRepository.aggregateMonthlyReceipts(any(), any()))
+                .thenReturn(Collections.singletonList(new Object[]{currentYm.getYear(), currentYm.getMonthValue(), 3L, new BigDecimal("1500.00")}));
+        when(stockReceiptItemRepository.aggregateMonthlyAcceptedQuantities(any(), any()))
+                .thenReturn(Collections.singletonList(new Object[]{currentYm.getYear(), currentYm.getMonthValue(), new BigDecimal("45.00")}));
+        when(stockIssuanceRepository.aggregateMonthlyIssuanceCounts(any(), any()))
+                .thenReturn(Collections.singletonList(new Object[]{currentYm.getYear(), currentYm.getMonthValue(), 2L}));
+        when(stockIssuanceItemRepository.aggregateMonthlyIssuanceQuantitiesAndAmounts(any(), any()))
+                .thenReturn(Collections.singletonList(new Object[]{currentYm.getYear(), currentYm.getMonthValue(), new BigDecimal("12.00"), new BigDecimal("600.00")}));
 
         InventoryDashboardResponse dashboard = inventoryService.getInventoryDashboard();
 
@@ -1051,7 +1061,28 @@ class InventoryServiceTest {
         assertEquals(1, dashboard.getLowStockItemCount());
         assertEquals(1, dashboard.getOutOfStockItemCount());
         assertEquals(10, dashboard.getTotalCompanyAssets());
+        assertEquals(6, dashboard.getAvailableAssetCount());
         assertEquals(4, dashboard.getIssuedAssetCount());
+        assertEquals(1, dashboard.getDamagedAssetCount());
+        assertEquals(2, dashboard.getLowStockAlerts().size());
+        assertEquals(1, dashboard.getLowStockAlerts().get(0).getLocations().size());
+
+        var latestReceivingTrend = dashboard.getMonthlyReceivingTrends().get(5);
+        assertEquals(currentYm.toString(), latestReceivingTrend.getMonth());
+        assertEquals(3L, latestReceivingTrend.getTransactionCount());
+        assertEquals(new BigDecimal("45.00"), latestReceivingTrend.getTotalQuantity());
+        assertEquals(new BigDecimal("1500.00"), latestReceivingTrend.getTotalAmount());
+
+        var latestIssuanceTrend = dashboard.getMonthlyIssuanceTrends().get(5);
+        assertEquals(2L, latestIssuanceTrend.getTransactionCount());
+        assertEquals(new BigDecimal("12.00"), latestIssuanceTrend.getTotalQuantity());
+        assertEquals(new BigDecimal("600.00"), latestIssuanceTrend.getTotalAmount());
+
+        // Verify zero N+1 or full-table scan queries are executed
+        verify(inventoryBalanceRepository, never()).findAllByItemId(any());
+        verify(inventoryMovementRepository, never()).findAll(any(Sort.class));
+        verify(stockReceiptRepository, never()).searchReceipts(any(), any(), any(), any(), any(), any());
+        verify(stockIssuanceRepository, never()).searchIssuances(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -1075,8 +1106,14 @@ class InventoryServiceTest {
         InventoryBalance b2 = new InventoryBalance(item2, loc, BigDecimal.ZERO);
 
         when(itemRepository.findAllByIsActive(true)).thenReturn(List.of(item1, item2));
-        when(inventoryBalanceRepository.findAllByItemId(item1.getId())).thenReturn(List.of(b1));
-        when(inventoryBalanceRepository.findAllByItemId(item2.getId())).thenReturn(List.of(b2));
+        when(inventoryBalanceRepository.getTotalsForAllActiveItems()).thenReturn(List.of(
+                new Object[]{item1.getId(), new BigDecimal("15.00"), BigDecimal.ZERO},
+                new Object[]{item2.getId(), BigDecimal.ZERO, BigDecimal.ZERO}
+        ));
+        when(inventoryBalanceRepository.findAllWithLocationByItemIdIn(List.of(item1.getId(), item2.getId())))
+                .thenReturn(List.of(b1, b2));
+        when(inventoryBalanceRepository.findAllWithLocationByItemIdIn(List.of(item2.getId())))
+                .thenReturn(List.of(b2));
 
         List<LowStockAlertItemResponse> allAlerts = inventoryService.getLowStockAlerts(null);
         assertEquals(2, allAlerts.size());
@@ -1085,6 +1122,7 @@ class InventoryServiceTest {
         assertEquals(1, criticalOnly.size());
         assertEquals("CRITICAL", criticalOnly.get(0).getAlertLevel());
         assertEquals("TAPE", criticalOnly.get(0).getItemCode());
+        verify(inventoryBalanceRepository, never()).findAllByItemId(any());
     }
 
     @Test

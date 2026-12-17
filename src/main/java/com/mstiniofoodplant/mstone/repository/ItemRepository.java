@@ -28,6 +28,7 @@ public interface ItemRepository extends JpaRepository<Item, UUID>, JpaSpecificat
 
     List<Item> findAllByCategoryId(UUID categoryId);
     List<Item> findAllByTrackingType(TrackingType trackingType);
+    @EntityGraph(attributePaths = {"category", "unit"})
     List<Item> findAllByIsActive(Boolean isActive);
     long countByIsActive(Boolean isActive);
     List<Item> findAllByOrderByItemCodeAsc();

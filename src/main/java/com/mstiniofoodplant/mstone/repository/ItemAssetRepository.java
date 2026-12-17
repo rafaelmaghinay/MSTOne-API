@@ -8,6 +8,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.ArrayList;
@@ -24,6 +25,14 @@ public interface ItemAssetRepository extends JpaRepository<ItemAsset, UUID>, Jpa
     List<ItemAsset> findAllByAssetStatus(AssetStatus assetStatus);
     long countByAssetStatus(AssetStatus assetStatus);
     long countByCondition(AssetCondition condition);
+
+    @Query("SELECT COUNT(a), " +
+           "COALESCE(SUM(CASE WHEN a.assetStatus = com.mstiniofoodplant.mstone.enums.AssetStatus.AVAILABLE THEN 1 ELSE 0 END), 0), " +
+           "COALESCE(SUM(CASE WHEN a.assetStatus = com.mstiniofoodplant.mstone.enums.AssetStatus.ISSUED THEN 1 ELSE 0 END), 0), " +
+           "COALESCE(SUM(CASE WHEN a.assetStatus = com.mstiniofoodplant.mstone.enums.AssetStatus.UNDER_REPAIR THEN 1 ELSE 0 END), 0), " +
+           "COALESCE(SUM(CASE WHEN a.condition = com.mstiniofoodplant.mstone.enums.AssetCondition.DAMAGED THEN 1 ELSE 0 END), 0) " +
+           "FROM ItemAsset a")
+    List<Object[]> getAssetSummaryCounts();
     List<ItemAsset> findAllByAssignedToEmployeeId(UUID employeeId);
     List<ItemAsset> findAllByCurrentLocationId(UUID locationId);
 
