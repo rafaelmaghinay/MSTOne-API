@@ -3,8 +3,11 @@ package com.mstiniofoodplant.mstone.repository;
 import com.mstiniofoodplant.mstone.enums.StockReceiptStatus;
 import com.mstiniofoodplant.mstone.model.StockReceipt;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
@@ -22,14 +25,22 @@ public interface StockReceiptRepository extends JpaRepository<StockReceipt, UUID
 
     long countByReceiptNumberStartingWith(String prefix);
 
-    default List<StockReceipt> searchReceipts(
+    @Override
+    @EntityGraph(attributePaths = {"warehouse", "receivedBy", "purchasedBy"})
+    Page<StockReceipt> findAll(Specification<StockReceipt> spec, Pageable pageable);
+
+    @Override
+    @EntityGraph(attributePaths = {"warehouse", "receivedBy", "purchasedBy"})
+    List<StockReceipt> findAll(Specification<StockReceipt> spec, Sort sort);
+
+    default Specification<StockReceipt> buildFilterSpecification(
             StockReceiptStatus status,
             UUID warehouseId,
             String supplierName,
             LocalDate startDate,
             LocalDate endDate,
             String search) {
-        Specification<StockReceipt> spec = (root, query, cb) -> {
+        return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (status != null) {
                 predicates.add(cb.equal(root.get("status"), status));
@@ -51,13 +62,38 @@ public interface StockReceiptRepository extends JpaRepository<StockReceipt, UUID
                 predicates.add(cb.or(
                         cb.like(cb.lower(root.get("receiptNumber")), pattern),
                         cb.like(cb.lower(root.get("supplierName")), pattern),
+                        cb.like(cb.lower(root.get("purchaseOrderNumber")), pattern),
                         cb.like(cb.lower(root.get("deliveryReceiptNumber")), pattern),
                         cb.like(cb.lower(root.get("invoiceNumber")), pattern)
                 ));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    default List<StockReceipt> searchReceipts(
+            StockReceiptStatus status,
+            UUID warehouseId,
+            String supplierName,
+            LocalDate startDate,
+            LocalDate endDate,
+            String search) {
+        Specification<StockReceipt> spec = buildFilterSpecification(
+                status, warehouseId, supplierName, startDate, endDate, search);
         Sort sort = Sort.by(Sort.Direction.DESC, "deliveryDate", "createdAt");
         return findAll(spec, sort);
+    }
+
+    default Page<StockReceipt> searchReceiptsPaged(
+            StockReceiptStatus status,
+            UUID warehouseId,
+            String supplierName,
+            LocalDate startDate,
+            LocalDate endDate,
+            String search,
+            Pageable pageable) {
+        Specification<StockReceipt> spec = buildFilterSpecification(
+                status, warehouseId, supplierName, startDate, endDate, search);
+        return findAll(spec, pageable);
     }
 }

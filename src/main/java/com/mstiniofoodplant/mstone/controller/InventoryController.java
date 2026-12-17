@@ -649,6 +649,30 @@ public class InventoryController {
         }
     }
 
+    @GetMapping("/receipts/paged")
+    public ResponseEntity<ApiResponse> getReceiptsPaged(
+            HttpServletRequest request,
+            @RequestParam(required = false) StockReceiptStatus status,
+            @RequestParam(required = false) UUID warehouseId,
+            @RequestParam(required = false) String supplierName,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size,
+            @RequestParam(defaultValue = "deliveryDate") String sortBy,
+            @RequestParam(defaultValue = "desc") String sortDir) {
+        try {
+            currentUserResolver.requireInventoryViewAccess(request, "Viewing stock receipts");
+            return ResponseEntity.ok(new ApiResponse(true, "Stock receipts retrieved successfully",
+                    inventoryService.searchStockReceiptsPaged(
+                            status, warehouseId, supplierName, startDate, endDate, search,
+                            page, size, sortBy, sortDir)));
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ApiResponse(false, e.getMessage()));
+        }
+    }
+
     @GetMapping("/receipts/{id}")
     public ResponseEntity<ApiResponse> getReceipt(
             HttpServletRequest request,

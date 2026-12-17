@@ -913,6 +913,78 @@ public class InventoryService {
     }
 
     @Transactional(readOnly = true)
+    public PagedResponse<StockReceiptResponse> searchStockReceiptsPaged(
+            StockReceiptStatus status,
+            UUID warehouseId,
+            String supplierName,
+            LocalDate startDate,
+            LocalDate endDate,
+            String search,
+            Integer page,
+            Integer size,
+            String sortBy,
+            String sortDir) {
+        int safePage = (page == null || page < 0) ? 0 : page;
+        int safeSize = (size == null || size <= 0) ? DEFAULT_PAGE_SIZE : Math.min(size, MAX_PAGE_SIZE);
+
+        String trimmedSupplier = (supplierName != null && !supplierName.trim().isEmpty()) ? supplierName.trim() : null;
+        String trimmedSearch = (search != null && !search.trim().isEmpty()) ? search.trim() : null;
+
+        String requestedSortKey = (sortBy != null && !sortBy.isBlank()) ? sortBy.trim() : "deliveryDate";
+        String mappedSortField = switch (requestedSortKey) {
+            case "receiptNumber" -> "receiptNumber";
+            case "supplierName" -> "supplierName";
+            case "warehouseName" -> "warehouse.warehouseName";
+            case "totalAmount" -> "totalAmount";
+            case "status" -> "status";
+            case "createdAt" -> "createdAt";
+            default -> {
+                requestedSortKey = "deliveryDate";
+                yield "deliveryDate";
+            }
+        };
+
+        Sort.Direction direction = "asc".equalsIgnoreCase(sortDir) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        String safeSortDir = direction == Sort.Direction.ASC ? "asc" : "desc";
+
+        Sort sort = "createdAt".equals(mappedSortField)
+                ? Sort.by(new Sort.Order(direction, "createdAt"))
+                : Sort.by(
+                        new Sort.Order(direction, mappedSortField),
+                        new Sort.Order(Sort.Direction.DESC, "createdAt")
+                );
+
+        Pageable pageable = PageRequest.of(safePage, safeSize, sort);
+        Page<StockReceipt> receiptPage = stockReceiptRepository.searchReceiptsPaged(
+                status, warehouseId, trimmedSupplier, startDate, endDate, trimmedSearch, pageable);
+
+        List<StockReceipt> pageEntities = receiptPage.getContent();
+        Map<UUID, Integer> itemCountsByReceiptId = new HashMap<>();
+        if (!pageEntities.isEmpty()) {
+            List<UUID> receiptIds = pageEntities.stream()
+                    .map(StockReceipt::getId)
+                    .filter(java.util.Objects::nonNull)
+                    .collect(Collectors.toList());
+            if (!receiptIds.isEmpty()) {
+                List<Object[]> rows = stockReceiptItemRepository.countItemsByReceiptIds(receiptIds);
+                if (rows != null) {
+                    for (Object[] row : rows) {
+                        if (row != null && row.length >= 2 && row[0] instanceof UUID id && row[1] instanceof Number cnt) {
+                            itemCountsByReceiptId.put(id, cnt.intValue());
+                        }
+                    }
+                }
+            }
+        }
+
+        List<StockReceiptResponse> content = pageEntities.stream()
+                .map(r -> StockReceiptResponse.fromEntitySummary(r, itemCountsByReceiptId.getOrDefault(r.getId(), 0)))
+                .collect(Collectors.toList());
+
+        return PagedResponse.fromPage(receiptPage, content, requestedSortKey, safeSortDir);
+    }
+
+    @Transactional(readOnly = true)
     public StockReceiptResponse getStockReceiptById(UUID id) {
         StockReceipt receipt = stockReceiptRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Stock receipt not found with id: " + id));

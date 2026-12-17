@@ -35,6 +35,7 @@ public class StockReceiptResponse {
     private String remarks;
     private LocalDateTime confirmedAt;
     private List<StockReceiptItemResponse> items = new ArrayList<>();
+    private Integer itemCount = 0;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -80,11 +81,63 @@ public class StockReceiptResponse {
         r.setConfirmedAt(receipt.getConfirmedAt());
 
         if (receipt.getItems() != null) {
-            r.setItems(receipt.getItems().stream()
+            List<StockReceiptItemResponse> mappedItems = receipt.getItems().stream()
                     .map(StockReceiptItemResponse::fromEntity)
-                    .collect(Collectors.toList()));
+                    .collect(Collectors.toList());
+            r.setItems(mappedItems);
+            r.setItemCount(mappedItems.size());
+        } else {
+            r.setItemCount(0);
         }
 
+        r.setCreatedAt(receipt.getCreatedAt());
+        r.setUpdatedAt(receipt.getUpdatedAt());
+        return r;
+    }
+
+    /**
+     * Lightweight summary mapper for paginated list views.
+     * Deliberately avoids touching lazy receipt.getItems() to eliminate N+1 queries.
+     */
+    public static StockReceiptResponse fromEntitySummary(StockReceipt receipt, int itemCount) {
+        if (receipt == null) return null;
+        StockReceiptResponse r = new StockReceiptResponse();
+        r.setId(receipt.getId());
+        r.setReceiptNumber(receipt.getReceiptNumber());
+        r.setSupplierName(receipt.getSupplierName());
+        r.setSupplierId(receipt.getSupplierId());
+        r.setPurchaseOrderId(receipt.getPurchaseOrderId());
+        r.setPurchaseOrderNumber(receipt.getPurchaseOrderNumber());
+        r.setDeliveryDate(receipt.getDeliveryDate());
+        r.setDeliveryReceiptNumber(receipt.getDeliveryReceiptNumber());
+        r.setInvoiceNumber(receipt.getInvoiceNumber());
+
+        if (receipt.getReceivedBy() != null) {
+            r.setReceivedByEmployeeId(receipt.getReceivedBy().getId());
+            r.setReceivedByEmployeeNumber(receipt.getReceivedBy().getEmployeeNumber());
+            String fullName = receipt.getReceivedBy().getFirstName() + " " + receipt.getReceivedBy().getLastName();
+            r.setReceivedByEmployeeName(fullName.trim());
+        }
+
+        if (receipt.getPurchasedBy() != null) {
+            r.setPurchasedByEmployeeId(receipt.getPurchasedBy().getId());
+            r.setPurchasedByEmployeeNumber(receipt.getPurchasedBy().getEmployeeNumber());
+            String fullName = receipt.getPurchasedBy().getFirstName() + " " + receipt.getPurchasedBy().getLastName();
+            r.setPurchasedByEmployeeName(fullName.trim());
+        }
+
+        if (receipt.getWarehouse() != null) {
+            r.setWarehouseId(receipt.getWarehouse().getId());
+            r.setWarehouseCode(receipt.getWarehouse().getWarehouseCode());
+            r.setWarehouseName(receipt.getWarehouse().getWarehouseName());
+        }
+
+        r.setStatus(receipt.getStatus());
+        r.setTotalAmount(receipt.getTotalAmount());
+        r.setRemarks(receipt.getRemarks());
+        r.setConfirmedAt(receipt.getConfirmedAt());
+        r.setItems(new ArrayList<>());
+        r.setItemCount(Math.max(0, itemCount));
         r.setCreatedAt(receipt.getCreatedAt());
         r.setUpdatedAt(receipt.getUpdatedAt());
         return r;
@@ -272,6 +325,14 @@ public class StockReceiptResponse {
 
     public void setItems(List<StockReceiptItemResponse> items) {
         this.items = items;
+    }
+
+    public Integer getItemCount() {
+        return itemCount;
+    }
+
+    public void setItemCount(Integer itemCount) {
+        this.itemCount = itemCount;
     }
 
     public LocalDateTime getCreatedAt() {

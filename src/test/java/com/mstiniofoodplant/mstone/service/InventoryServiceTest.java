@@ -1217,4 +1217,108 @@ class InventoryServiceTest {
         assertEquals("unitCost", response.getSortBy());
         assertEquals("desc", response.getSortDir());
     }
+
+    @Test
+    void searchStockReceiptsPaged_DefaultsToSize50AndUsesBatchedItemCountsWithoutHydratingItems() {
+        Warehouse wh = new Warehouse();
+        wh.setId(warehouseId);
+        wh.setWarehouseName("Main Warehouse");
+
+        UUID receipt1Id = UUID.randomUUID();
+        StockReceipt receipt1 = org.mockito.Mockito.spy(new StockReceipt());
+        receipt1.setId(receipt1Id);
+        receipt1.setReceiptNumber("GRN-2026-0010");
+        receipt1.setSupplierName("San Miguel Packaging");
+        receipt1.setWarehouse(wh);
+        receipt1.setReceivedBy(employee);
+        receipt1.setStatus(StockReceiptStatus.RECEIVED);
+        receipt1.setDeliveryDate(LocalDate.of(2026, 12, 16));
+        receipt1.setTotalAmount(new BigDecimal("4500.00"));
+
+        UUID receipt2Id = UUID.randomUUID();
+        StockReceipt receipt2 = org.mockito.Mockito.spy(new StockReceipt());
+        receipt2.setId(receipt2Id);
+        receipt2.setReceiptNumber("GRN-2026-0009");
+        receipt2.setSupplierName("ABC Trading");
+        receipt2.setWarehouse(wh);
+        receipt2.setStatus(StockReceiptStatus.DRAFT);
+        receipt2.setDeliveryDate(LocalDate.of(2026, 12, 15));
+        receipt2.setTotalAmount(new BigDecimal("1200.00"));
+
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        when(stockReceiptRepository.searchReceiptsPaged(
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                pageableCaptor.capture()))
+                .thenAnswer(inv -> {
+                    Pageable p = inv.getArgument(6);
+                    return new PageImpl<>(List.of(receipt1, receipt2), p, 1250L);
+                });
+
+        when(stockReceiptItemRepository.countItemsByReceiptIds(List.of(receipt1Id, receipt2Id)))
+                .thenReturn(List.of(
+                        new Object[]{receipt1Id, 5L},
+                        new Object[]{receipt2Id, 2L}
+                ));
+
+        PagedResponse<StockReceiptResponse> response = inventoryService.searchStockReceiptsPaged(
+                null, null, null, null, null, null, null, null, null, null);
+
+        Pageable usedPageable = pageableCaptor.getValue();
+        assertEquals(0, usedPageable.getPageNumber());
+        assertEquals(50, usedPageable.getPageSize());
+        assertEquals(Sort.Direction.DESC, usedPageable.getSort().getOrderFor("deliveryDate").getDirection());
+        assertEquals(Sort.Direction.DESC, usedPageable.getSort().getOrderFor("createdAt").getDirection());
+
+        assertEquals(2, response.getContent().size());
+        assertEquals(0, response.getPage());
+        assertEquals(50, response.getSize());
+        assertEquals(1250L, response.getTotalElements());
+        assertEquals(25, response.getTotalPages());
+        assertTrue(response.isFirst());
+        assertTrue(response.isHasNext());
+
+        assertEquals("GRN-2026-0010", response.getContent().get(0).getReceiptNumber());
+        assertEquals(5, response.getContent().get(0).getItemCount());
+        assertTrue(response.getContent().get(0).getItems().isEmpty());
+        assertEquals(2, response.getContent().get(1).getItemCount());
+        assertTrue(response.getContent().get(1).getItems().isEmpty());
+
+        // Crucial N+1 check: summary mapping must NOT touch lazy receipt.getItems()
+        verify(receipt1, never()).getItems();
+        verify(receipt2, never()).getItems();
+    }
+
+    @Test
+    void searchStockReceiptsPaged_ClampsMaxSizeTo100AndAppliesServerSortingWithTieBreaker() {
+        LocalDate start = LocalDate.of(2026, 12, 1);
+        LocalDate end = LocalDate.of(2026, 12, 31);
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        when(stockReceiptRepository.searchReceiptsPaged(
+                org.mockito.ArgumentMatchers.eq(StockReceiptStatus.DRAFT),
+                org.mockito.ArgumentMatchers.eq(warehouseId),
+                org.mockito.ArgumentMatchers.eq("ABC"),
+                org.mockito.ArgumentMatchers.eq(start),
+                org.mockito.ArgumentMatchers.eq(end),
+                org.mockito.ArgumentMatchers.eq("PO-1044"),
+                pageableCaptor.capture()))
+                .thenAnswer(inv -> Page.empty(inv.getArgument(6)));
+
+        PagedResponse<StockReceiptResponse> response = inventoryService.searchStockReceiptsPaged(
+                StockReceiptStatus.DRAFT, warehouseId, "  ABC  ", start, end, "  PO-1044  ",
+                -2, 500, "warehouseName", "asc");
+
+        Pageable usedPageable = pageableCaptor.getValue();
+        assertEquals(0, usedPageable.getPageNumber());
+        assertEquals(100, usedPageable.getPageSize());
+        assertEquals(Sort.Direction.ASC, usedPageable.getSort().getOrderFor("warehouse.warehouseName").getDirection());
+        assertEquals(Sort.Direction.DESC, usedPageable.getSort().getOrderFor("createdAt").getDirection());
+        assertEquals("warehouseName", response.getSortBy());
+        assertEquals("asc", response.getSortDir());
+        verify(stockReceiptItemRepository, never()).countItemsByReceiptIds(any());
+    }
 }
