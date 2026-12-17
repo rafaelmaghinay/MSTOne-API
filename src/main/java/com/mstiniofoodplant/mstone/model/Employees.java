@@ -74,6 +74,9 @@ public class Employees {
     @Column(name = "qr_token", length = 64, unique = true)
     private String qrToken;
 
+    @Column(name = "gate_qr_token", length = 64, unique = true)
+    private String gateQrToken;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
@@ -239,5 +242,13 @@ public class Employees {
 
     public void setQrToken(String qrToken) {
         this.qrToken = qrToken;
+    }
+
+    public String getGateQrToken() {
+        return gateQrToken;
+    }
+
+    public void setGateQrToken(String gateQrToken) {
+        this.gateQrToken = gateQrToken;
     }
 }

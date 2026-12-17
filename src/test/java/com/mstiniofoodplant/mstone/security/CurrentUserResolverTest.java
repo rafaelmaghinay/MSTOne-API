@@ -314,4 +314,26 @@ class CurrentUserResolverTest {
         assertTrue(currentUserResolver.hasGmpChecklistReadAccess(mockRequest));
         assertFalse(currentUserResolver.hasAttendanceScanAccess(mockRequest));
     }
+
+    @Test
+    void securityGuardRole_CanScanGateOnlyAndCannotScanPlantGmpOrViewHrTables() {
+        when(mockRequest.getHeader("Authorization")).thenReturn("Bearer " + validToken);
+        when(jwtTokenProvider.validateToken(validToken)).thenReturn(true);
+        when(jwtTokenProvider.getUserIdFromToken(validToken)).thenReturn(userId);
+
+        User_Roles ur = new User_Roles();
+        ur.setUserId(userId);
+        ur.setRoleId(53L);
+        Roles guardRole = new Roles();
+        guardRole.setId(53L);
+        guardRole.setRoleName("Security Guard");
+
+        when(userRolesRepository.findAllByUserId(userId)).thenReturn(List.of(ur));
+        when(rolesRepository.findById(53L)).thenReturn(Optional.of(guardRole));
+
+        assertTrue(currentUserResolver.hasGateScanAccess(mockRequest));
+        assertFalse(currentUserResolver.hasAttendanceScanAccess(mockRequest));
+        assertFalse(currentUserResolver.hasGateViewAccess(mockRequest));
+        assertFalse(currentUserResolver.hasGateManageAccess(mockRequest));
+    }
 }

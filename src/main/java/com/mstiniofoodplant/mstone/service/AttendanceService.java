@@ -656,6 +656,10 @@ public class AttendanceService {
             throw new IllegalArgumentException("QR token is required");
         }
         String trimmed = qrToken.trim();
+        if (trimmed.toUpperCase(Locale.ROOT).startsWith("GATE-")) {
+            throw new IllegalArgumentException(
+                    "Wrong QR badge: this is a Premises Gate Pass. Please scan the employee's Plant GMP QR badge.");
+        }
         Employees employee = employeesRepository.findByQrToken(trimmed)
                 .orElseThrow(() -> new NoSuchElementException("Invalid or unrecognized employee QR code"));
 

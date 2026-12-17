@@ -85,7 +85,7 @@ public class EmployeesService {
                             || stats[0] > bestStats[0]
                             || (stats[0] == bestStats[0] && stats[1] > bestStats[1])
                             || (stats[0] == bestStats[0] && stats[1] == bestStats[1]
-                                && DEFAULT_EMPLOYEE_PREFIX.equalsIgnoreCase(prefix))) {
+                                    && DEFAULT_EMPLOYEE_PREFIX.equalsIgnoreCase(prefix))) {
                         bestPrefix = prefix;
                         bestStats = stats;
                     }
@@ -140,8 +140,8 @@ public class EmployeesService {
         employee.setHireDate(request.getHireDate() == null ? LocalDate.now() : request.getHireDate());
         employee.setEmploymentStatus(
                 request.getEmploymentStatus() == null || request.getEmploymentStatus().trim().isEmpty()
-                ? "ACTIVE"
-                : request.getEmploymentStatus().trim());
+                        ? "ACTIVE"
+                        : request.getEmploymentStatus().trim());
         if (request.getEmploymentClassification() != null) {
             employee.setEmploymentClassification(request.getEmploymentClassification().trim());
         }
@@ -155,6 +155,7 @@ public class EmployeesService {
             employee.setPhilhealthNumber(request.getPhilhealthNumber().trim());
         }
         employee.setQrToken(generateQrToken());
+        employee.setGateQrToken(generateGateQrToken());
         employee.setCreatedAt(now);
         employee.setUpdatedAt(now);
         employee = employeesRepository.save(employee);
@@ -251,10 +252,32 @@ public class EmployeesService {
         employee.setQrToken(generateQrToken());
         employee.setUpdatedAt(LocalDateTime.now());
         employee = employeesRepository.save(employee);
-        return toQrResponse(employee);
+        return toQrResponse(employee, employee.getQrToken());
     }
 
-    private EmployeeQrResponse toQrResponse(Employees employee) {
+    @Transactional
+    public EmployeeQrResponse getEmployeeGateQr(UUID id) {
+        Employees employee = employeesRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Employee not found"));
+        if (employee.getGateQrToken() == null || employee.getGateQrToken().trim().isEmpty()) {
+            employee.setGateQrToken(generateGateQrToken());
+            employee.setUpdatedAt(LocalDateTime.now());
+            employee = employeesRepository.save(employee);
+        }
+        return toQrResponse(employee, employee.getGateQrToken());
+    }
+
+    @Transactional
+    public EmployeeQrResponse regenerateEmployeeGateQr(UUID id) {
+        Employees employee = employeesRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Employee not found"));
+        employee.setGateQrToken(generateGateQrToken());
+        employee.setUpdatedAt(LocalDateTime.now());
+        employee = employeesRepository.save(employee);
+        return toQrResponse(employee, employee.getGateQrToken());
+    }
+
+    private EmployeeQrResponse toQrResponse(Employees employee, String token) {
         String fullName = ((employee.getFirstName() != null ? employee.getFirstName() : "")
                 + " "
                 + (employee.getLastName() != null ? employee.getLastName() : "")).trim();
@@ -265,11 +288,19 @@ public class EmployeesService {
                 employee.getDeptName(),
                 employee.getRole(),
                 employee.getEmploymentStatus(),
-                employee.getQrToken());
+                token);
+    }
+
+    private EmployeeQrResponse toQrResponse(Employees employee) {
+        return toQrResponse(employee, employee.getQrToken());
     }
 
     private String generateQrToken() {
         return "MSTONE-" + UUID.randomUUID().toString().replace("-", "").toUpperCase();
+    }
+
+    private String generateGateQrToken() {
+        return "GATE-" + UUID.randomUUID().toString().replace("-", "").toUpperCase();
     }
 
     private EmployeeResponse toResponse(Employees employee) {

@@ -25,8 +25,10 @@ public interface DailyAttendanceRepository extends JpaRepository<DailyAttendance
 
     Optional<DailyAttendance> findFirstByEmployeeIdAndTimeOutIsNullOrderByTimeInDesc(UUID employeeId);
 
+    @EntityGraph(attributePaths = {"employee", "employee.department"})
     List<DailyAttendance> findByWorkDate(LocalDate workDate);
 
+    @EntityGraph(attributePaths = {"employee", "employee.department"})
     List<DailyAttendance> findByWorkDateBetween(LocalDate startDate, LocalDate endDate);
 
     @Override

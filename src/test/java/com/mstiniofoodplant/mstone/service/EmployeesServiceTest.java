@@ -363,4 +363,30 @@ class EmployeesServiceTest {
         assertNotNull(rotatedQr.getQrToken());
         assertFalse(oldToken.equals(rotatedQr.getQrToken()));
     }
+
+    @Test
+    void getAndRegenerateEmployeeGateQr_IsIsolatedFromPlantGmpQrToken() {
+        Employees existing = new Employees();
+        existing.setId(employeeId);
+        existing.setEmployeeNumber("EMP-4002");
+        existing.setFirstName("Carlos");
+        existing.setLastName("Reyes");
+        existing.setRole("Line Worker");
+        existing.setQrToken("MSTONE-PLANTTOKEN");
+        existing.setGateQrToken(null);
+
+        when(employeesRepository.findById(employeeId)).thenReturn(Optional.of(existing));
+        when(employeesRepository.save(any(Employees.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var firstGateQr = employeesService.getEmployeeGateQr(employeeId);
+        assertNotNull(firstGateQr.getQrToken());
+        assertTrue(firstGateQr.getQrToken().startsWith("GATE-"));
+        assertEquals("MSTONE-PLANTTOKEN", existing.getQrToken());
+
+        String oldGate = firstGateQr.getQrToken();
+        var rotatedGateQr = employeesService.regenerateEmployeeGateQr(employeeId);
+        assertTrue(rotatedGateQr.getQrToken().startsWith("GATE-"));
+        assertFalse(oldGate.equals(rotatedGateQr.getQrToken()));
+        assertEquals("MSTONE-PLANTTOKEN", existing.getQrToken());
+    }
 }

@@ -58,7 +58,8 @@ public class CurrentUserResolver {
     /**
      * Resolves the current employee strictly for the authenticated JWT user.
      * First checks user_employees mapping, and if not yet linked, matches by the
-     * authenticated user's email against employees.email (and auto-links in user_employees).
+     * authenticated user's email against employees.email (and auto-links in
+     * user_employees).
      * Fails with AccessDeniedException (401/403) if JWT is missing/invalid,
      * or IllegalArgumentException (400) if no employee profile is linked.
      */
@@ -72,7 +73,8 @@ public class CurrentUserResolver {
         String email = jwtTokenProvider.getEmailFromToken(token);
 
         return userEmployeeService.findOrAutoLinkEmployee(userId, email)
-                .orElseThrow(() -> new IllegalArgumentException("No employee profile linked to user account (" + (email != null ? email : userId) + ")."));
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "No employee profile linked to user account (" + (email != null ? email : userId) + ")."));
     }
 
     /**
@@ -88,7 +90,8 @@ public class CurrentUserResolver {
     }
 
     /**
-     * Resolves the primary role name of the caller (e.g. "System Admin", "Employee", "ADMIN")
+     * Resolves the primary role name of the caller (e.g. "System Admin",
+     * "Employee", "ADMIN")
      * strictly from the authenticated user's database role assignments.
      */
     public String resolveCurrentUserRole(HttpServletRequest request) {
@@ -120,7 +123,8 @@ public class CurrentUserResolver {
 
     /**
      * Resolves all normalized roles for the current authenticated user.
-     * Always includes "EMPLOYEE". If the user is a superuser, includes all functional roles.
+     * Always includes "EMPLOYEE". If the user is a superuser, includes all
+     * functional roles.
      */
     public java.util.Set<String> resolveCurrentUserRoles(HttpServletRequest request) {
         java.util.Set<String> roles = new java.util.HashSet<>();
@@ -161,6 +165,7 @@ public class CurrentUserResolver {
                 roles.add("STOCK_CUSTODIAN");
                 roles.add("FINANCE");
                 roles.add("GMP_CHECKER");
+                roles.add("SECURITY_GUARD");
             }
         } catch (AccessDeniedException ignored) {
             // Unauthenticated or anonymous
@@ -170,7 +175,8 @@ public class CurrentUserResolver {
     }
 
     public static String normalizeFunctionalRole(String roleName) {
-        if (roleName == null) return null;
+        if (roleName == null)
+            return null;
         String raw = roleName.trim().toUpperCase().replaceAll("[\\s_\\-]+", "");
         if (raw.equals("CEO")) return "CEO";
         if (raw.equals("COO")) return "COO";
@@ -184,13 +190,15 @@ public class CurrentUserResolver {
         if (raw.equals("FINANCE") || raw.equals("ACCOUNTING")) return "FINANCE";
         if (raw.equals("PURCHASING")) return "PURCHASING";
         if (raw.equals("GMPCHECKER") || raw.equals("GMP")) return "GMP_CHECKER";
+        if (raw.equals("SECURITYGUARD") || raw.equals("GUARD") || raw.equals("GATEGUARD") || raw.equals("SECURITY")) return "SECURITY_GUARD";
         if (raw.equals("EMPLOYEE")) return "EMPLOYEE";
         if (isMatchingSuperUserRole(roleName)) return "SUPERUSER";
         return roleName.trim().toUpperCase();
     }
 
     /**
-     * Returns true if caller has "System Admin", "ADMIN", or equivalent superuser role
+     * Returns true if caller has "System Admin", "ADMIN", or equivalent superuser
+     * role
      * assigned in the database.
      */
     public boolean isSuperUser(HttpServletRequest request) {
@@ -212,20 +220,23 @@ public class CurrentUserResolver {
     }
 
     /**
-     * Normalizes role string to match superuser roles regardless of casing, spaces, underscores, or hyphens.
+     * Normalizes role string to match superuser roles regardless of casing, spaces,
+     * underscores, or hyphens.
      */
     public static boolean isMatchingSuperUserRole(String roleName) {
-        if (roleName == null) return false;
+        if (roleName == null)
+            return false;
         String normalized = roleName.trim().toLowerCase().replaceAll("[\\s_\\-]+", "");
         return normalized.equals("systemadmin") ||
-               normalized.equals("systemadministrator") ||
-               normalized.equals("admin") ||
-               normalized.equals("superuser") ||
-               normalized.equals("hradmin");
+                normalized.equals("systemadministrator") ||
+                normalized.equals("admin") ||
+                normalized.equals("superuser") ||
+                normalized.equals("hradmin");
     }
 
     /**
-     * Enforces that regular "Employee" accounts cannot access administrative / privileged operations.
+     * Enforces that regular "Employee" accounts cannot access administrative /
+     * privileged operations.
      * System Admin has full unrestricted bypass across all features.
      */
     public void requirePrivilegedAccess(HttpServletRequest request, String operationDescription) {
@@ -234,21 +245,25 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role ("
+                    + role + ") does not have permission.");
         }
     }
 
     /**
-     * Checks if caller has HR management privileges (System Admin, ADMIN, HR, HR Admin, CEO, COO).
+     * Checks if caller has HR management privileges (System Admin, ADMIN, HR, HR
+     * Admin, CEO, COO).
      */
     public boolean hasHrManageAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("HR") ||
-               roles.contains("CEO") ||
-               roles.contains("COO");
+                roles.contains("CEO") ||
+                roles.contains("COO");
     }
 
     public void requireHrManageAccess(HttpServletRequest request, String operationDescription) {
@@ -257,32 +272,38 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to HR or Management. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to HR or Management. Your role (" + role + ") does not have permission.");
         }
     }
 
     /**
-     * Checks if caller has inventory management privileges (System Admin, ADMIN, CEO, COO, Inventory).
+     * Checks if caller has inventory management privileges (System Admin, ADMIN,
+     * CEO, COO, Inventory).
      */
     public boolean hasInventoryManageAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("CEO") ||
-               roles.contains("COO") ||
-               roles.contains("INVENTORY");
+                roles.contains("COO") ||
+                roles.contains("INVENTORY");
     }
 
     /**
-     * Checks if caller has inventory view privileges (System Admin, ADMIN, CEO, COO, Inventory, Purchasing, Supervisor, Finance).
+     * Checks if caller has inventory view privileges (System Admin, ADMIN, CEO,
+     * COO, Inventory, Purchasing, Supervisor, Finance).
      */
     public boolean hasInventoryViewAccess(HttpServletRequest request) {
-        if (hasInventoryManageAccess(request)) return true;
+        if (hasInventoryManageAccess(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("PURCHASING") ||
-               roles.contains("SUPERVISOR") ||
-               roles.contains("FINANCE");
+                roles.contains("SUPERVISOR") ||
+                roles.contains("FINANCE");
     }
 
     public void requireInventoryManageAccess(HttpServletRequest request, String operationDescription) {
@@ -291,9 +312,11 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role ("
+                    + role + ") does not have permission.");
         }
     }
 
@@ -303,16 +326,19 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role ("
+                    + role + ") does not have permission.");
         }
     }
 
     /**
      * Checks if caller has read-only access to the Inventory Item Masterlist
      * (GET /api/inventory/items and GET /api/inventory/items/{id}).
-     * Allowed: All authenticated roles (strictly read-only on item masterlist, without granting access to other inventory endpoints).
+     * Allowed: All authenticated roles (strictly read-only on item masterlist,
+     * without granting access to other inventory endpoints).
      */
     public boolean hasInventoryItemMasterlistReadAccess(HttpServletRequest request) {
         try {
@@ -327,20 +353,23 @@ public class CurrentUserResolver {
         try {
             resolveCurrentUserId(request);
         } catch (AccessDeniedException e) {
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            throw new AccessDeniedException(
+                    "Access denied: " + operationDescription + " is restricted. Authentication required.");
         }
     }
 
     /**
-     * Checks if caller has production scheduling privileges (System Admin, Production Supervisor, Supervisor, CEO, COO).
+     * Checks if caller has production scheduling privileges (System Admin,
+     * Production Supervisor, Supervisor, CEO, COO).
      */
     public boolean hasProductionScheduleAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("PRODUCTION_SUPERVISOR") ||
-               roles.contains("SUPERVISOR") ||
-               roles.contains("CEO") ||
-               roles.contains("COO");
+                roles.contains("SUPERVISOR") ||
+                roles.contains("CEO") ||
+                roles.contains("COO");
     }
 
     public void requireProductionScheduleAccess(HttpServletRequest request, String operationDescription) {
@@ -349,23 +378,27 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role ("
+                    + role + ") does not have permission.");
         }
     }
 
     /**
-     * Checks if caller has production operational privileges (Line Leader, Production Supervisor, Supervisor, System Admin, CEO, COO).
+     * Checks if caller has production operational privileges (Line Leader,
+     * Production Supervisor, Supervisor, System Admin, CEO, COO).
      */
     public boolean hasProductionOperateAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("LINE_LEADER") ||
-               roles.contains("PRODUCTION_SUPERVISOR") ||
-               roles.contains("SUPERVISOR") ||
-               roles.contains("CEO") ||
-               roles.contains("COO");
+                roles.contains("PRODUCTION_SUPERVISOR") ||
+                roles.contains("SUPERVISOR") ||
+                roles.contains("CEO") ||
+                roles.contains("COO");
     }
 
     public void requireProductionOperateAccess(HttpServletRequest request, String operationDescription) {
@@ -374,22 +407,26 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role ("
+                    + role + ") does not have permission.");
         }
     }
 
     /**
-     * Checks if caller has production validation privileges (Production Supervisor, Supervisor, System Admin, CEO, COO).
+     * Checks if caller has production validation privileges (Production Supervisor,
+     * Supervisor, System Admin, CEO, COO).
      */
     public boolean hasProductionValidationAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("PRODUCTION_SUPERVISOR") ||
-               roles.contains("SUPERVISOR") ||
-               roles.contains("CEO") ||
-               roles.contains("COO");
+                roles.contains("SUPERVISOR") ||
+                roles.contains("CEO") ||
+                roles.contains("COO");
     }
 
     public void requireProductionValidationAccess(HttpServletRequest request, String operationDescription) {
@@ -398,9 +435,11 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role ("
+                    + role + ") does not have permission.");
         }
     }
 
@@ -408,11 +447,12 @@ public class CurrentUserResolver {
      * Checks if caller has production view privileges.
      */
     public boolean hasProductionViewAccess(HttpServletRequest request) {
-        if (hasProductionOperateAccess(request)) return true;
+        if (hasProductionOperateAccess(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("QA") ||
-               roles.contains("INVENTORY") ||
-               roles.contains("STOCK_CUSTODIAN");
+                roles.contains("INVENTORY") ||
+                roles.contains("STOCK_CUSTODIAN");
     }
 
     public void requireProductionViewAccess(HttpServletRequest request, String operationDescription) {
@@ -421,23 +461,27 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role ("
+                    + role + ") does not have permission.");
         }
     }
 
     /**
-     * Checks if caller has QA recording privileges (QA Personnel, Quality Assurance, Production Supervisor, Supervisor, System Admin, CEO, COO).
+     * Checks if caller has QA recording privileges (QA Personnel, Quality
+     * Assurance, Production Supervisor, Supervisor, System Admin, CEO, COO).
      */
     public boolean hasProductionQaAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("QA") ||
-               roles.contains("PRODUCTION_SUPERVISOR") ||
-               roles.contains("SUPERVISOR") ||
-               roles.contains("CEO") ||
-               roles.contains("COO");
+                roles.contains("PRODUCTION_SUPERVISOR") ||
+                roles.contains("SUPERVISOR") ||
+                roles.contains("CEO") ||
+                roles.contains("COO");
     }
 
     public void requireProductionQaAccess(HttpServletRequest request, String operationDescription) {
@@ -446,9 +490,11 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role ("
+                    + role + ") does not have permission.");
         }
     }
 
@@ -457,20 +503,23 @@ public class CurrentUserResolver {
     // =========================================================================
 
     /**
-     * View Bird Stock Custody balances, movements, receipts, releases, counts, and reports.
-     * Allowed: Stock Custodian, Production Supervisor, Supervisor, QA, Line Leader, Inventory, COO, CEO, System Admin.
+     * View Bird Stock Custody balances, movements, receipts, releases, counts, and
+     * reports.
+     * Allowed: Stock Custodian, Production Supervisor, Supervisor, QA, Line Leader,
+     * Inventory, COO, CEO, System Admin.
      */
     public boolean hasCustodyViewAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("STOCK_CUSTODIAN") ||
-               roles.contains("PRODUCTION_SUPERVISOR") ||
-               roles.contains("SUPERVISOR") ||
-               roles.contains("QA") ||
-               roles.contains("LINE_LEADER") ||
-               roles.contains("INVENTORY") ||
-               roles.contains("COO") ||
-               roles.contains("CEO");
+                roles.contains("PRODUCTION_SUPERVISOR") ||
+                roles.contains("SUPERVISOR") ||
+                roles.contains("QA") ||
+                roles.contains("LINE_LEADER") ||
+                roles.contains("INVENTORY") ||
+                roles.contains("COO") ||
+                roles.contains("CEO");
     }
 
     public void requireCustodyViewAccess(HttpServletRequest request, String operationDescription) {
@@ -479,19 +528,25 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role ("
+                    + role + ") does not have permission.");
         }
     }
 
     /**
-     * Operational custody actions: receive stock, confirm production handover physical receipt,
-     * release/dispatch stock, transfer between locations, record physical counts, submit adjustment requests.
-     * Allowed: Stock Custodian, System Admin (COO/CEO, Production Supervisor, QA have view-only access to physical custody operations).
+     * Operational custody actions: receive stock, confirm production handover
+     * physical receipt,
+     * release/dispatch stock, transfer between locations, record physical counts,
+     * submit adjustment requests.
+     * Allowed: Stock Custodian, System Admin (COO/CEO, Production Supervisor, QA
+     * have view-only access to physical custody operations).
      */
     public boolean hasCustodyOperateAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("STOCK_CUSTODIAN");
     }
@@ -502,9 +557,11 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to Stock Custodian. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to Stock Custodian. Your role (" + role + ") does not have permission.");
         }
     }
 
@@ -513,11 +570,12 @@ public class CurrentUserResolver {
      * Allowed: Production Supervisor, Supervisor, Stock Custodian, System Admin.
      */
     public boolean hasCustodyHandoverInitiateAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("PRODUCTION_SUPERVISOR") ||
-               roles.contains("SUPERVISOR") ||
-               roles.contains("STOCK_CUSTODIAN");
+                roles.contains("SUPERVISOR") ||
+                roles.contains("STOCK_CUSTODIAN");
     }
 
     public void requireCustodyHandoverInitiateAccess(HttpServletRequest request, String operationDescription) {
@@ -526,24 +584,30 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to Production Supervisor or Stock Custodian. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to Production Supervisor or Stock Custodian. Your role (" + role
+                    + ") does not have permission.");
         }
     }
 
     /**
-     * Approve or reject bird stock custody adjustments (losses, mortality, condemnations, count discrepancies).
+     * Approve or reject bird stock custody adjustments (losses, mortality,
+     * condemnations, count discrepancies).
      * Allowed: Production Supervisor, Supervisor, COO, CEO, System Admin.
-     * Stock Custodian is explicitly excluded so custodians cannot approve their own discrepancies.
+     * Stock Custodian is explicitly excluded so custodians cannot approve their own
+     * discrepancies.
      */
     public boolean hasCustodyAdjustmentApproveAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("PRODUCTION_SUPERVISOR") ||
-               roles.contains("SUPERVISOR") ||
-               roles.contains("COO") ||
-               roles.contains("CEO");
+                roles.contains("SUPERVISOR") ||
+                roles.contains("COO") ||
+                roles.contains("CEO");
     }
 
     public void requireCustodyAdjustmentApproveAccess(HttpServletRequest request, String operationDescription) {
@@ -552,23 +616,28 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " requires an authorized approver (Production Supervisor, COO, or CEO). Stock Custodians cannot approve their own adjustments.");
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " requires an authorized approver (Production Supervisor, COO, or CEO). Stock Custodians cannot approve their own adjustments.");
         }
     }
 
     /**
-     * Record FCA disposition allocations (Direct Dispatch vs Marination) from Production into Custody Holding Room.
-     * Allowed: QA, Production Supervisor, Supervisor, Stock Custodian, System Admin.
+     * Record FCA disposition allocations (Direct Dispatch vs Marination) from
+     * Production into Custody Holding Room.
+     * Allowed: QA, Production Supervisor, Supervisor, Stock Custodian, System
+     * Admin.
      */
     public boolean hasFcaAllocateAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("QA") ||
-               roles.contains("PRODUCTION_SUPERVISOR") ||
-               roles.contains("SUPERVISOR") ||
-               roles.contains("STOCK_CUSTODIAN");
+                roles.contains("PRODUCTION_SUPERVISOR") ||
+                roles.contains("SUPERVISOR") ||
+                roles.contains("STOCK_CUSTODIAN");
     }
 
     public void requireFcaAllocateAccess(HttpServletRequest request, String operationDescription) {
@@ -577,24 +646,29 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to QA, Production Supervisor, or Stock Custodian. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to QA, Production Supervisor, or Stock Custodian. Your role (" + role
+                    + ") does not have permission.");
         }
     }
 
     /**
-     * Authorize early release of a marination batch before its required 6h/8h curing duration elapses.
+     * Authorize early release of a marination batch before its required 6h/8h
+     * curing duration elapses.
      * Allowed: Production Supervisor, Supervisor, QA, COO, CEO, System Admin.
      */
     public boolean hasMarinationEarlyReleaseApproveAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("PRODUCTION_SUPERVISOR") ||
-               roles.contains("SUPERVISOR") ||
-               roles.contains("QA") ||
-               roles.contains("COO") ||
-               roles.contains("CEO");
+                roles.contains("SUPERVISOR") ||
+                roles.contains("QA") ||
+                roles.contains("COO") ||
+                roles.contains("CEO");
     }
 
     public void requireMarinationEarlyReleaseApproveAccess(HttpServletRequest request, String operationDescription) {
@@ -603,9 +677,12 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " requires early-release authorization from Production Supervisor, QA, COO, or CEO. Your role (" + role + ") cannot authorize early release.");
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " requires early-release authorization from Production Supervisor, QA, COO, or CEO. Your role ("
+                    + role + ") cannot authorize early release.");
         }
     }
 
@@ -614,18 +691,20 @@ public class CurrentUserResolver {
     // =========================================================================
 
     /**
-     * Checks if caller can apply, submit, cancel, and view leave applications/balances
+     * Checks if caller can apply, submit, cancel, and view leave
+     * applications/balances
      * on behalf of another employee (e.g. employees without web app access).
      * Allowed: Production Supervisor, Supervisor, HR, COO, CEO, System Admin.
      */
     public boolean hasLeaveProxyAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("PRODUCTION_SUPERVISOR") ||
-               roles.contains("SUPERVISOR") ||
-               roles.contains("HR") ||
-               roles.contains("COO") ||
-               roles.contains("CEO");
+                roles.contains("SUPERVISOR") ||
+                roles.contains("HR") ||
+                roles.contains("COO") ||
+                roles.contains("CEO");
     }
 
     public void requireLeaveProxyAccess(HttpServletRequest request, String operationDescription) {
@@ -634,19 +713,26 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to Production Supervisor, Supervisor, HR, or Management. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to Production Supervisor, Supervisor, HR, or Management. Your role (" + role
+                    + ") does not have permission.");
         }
     }
 
     /**
-     * Checks if caller can read the employee directory (GET /api/employees, GET /api/employees/{id}).
-     * Allowed: Leave proxy roles (Production Supervisor, Supervisor, HR, COO, CEO, System Admin)
-     * plus Inventory (for receiving/issuance/asset custodian lookups without granting HR portal access).
+     * Checks if caller can read the employee directory (GET /api/employees, GET
+     * /api/employees/{id}).
+     * Allowed: Leave proxy roles (Production Supervisor, Supervisor, HR, COO, CEO,
+     * System Admin)
+     * plus Inventory (for receiving/issuance/asset custodian lookups without
+     * granting HR portal access).
      */
     public boolean hasEmployeeReadAccess(HttpServletRequest request) {
-        if (hasLeaveProxyAccess(request)) return true;
+        if (hasLeaveProxyAccess(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("INVENTORY");
     }
@@ -657,9 +743,12 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to HR, Inventory, Supervisors, or Management. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to HR, Inventory, Supervisors, or Management. Your role (" + role
+                    + ") does not have permission.");
         }
     }
 
@@ -668,11 +757,13 @@ public class CurrentUserResolver {
     // =========================================================================
 
     /**
-     * Checks if caller can scan employee QR attendance and submit GMP hygiene checks.
+     * Checks if caller can scan employee QR attendance and submit GMP hygiene
+     * checks.
      * Allowed: GMP Checker, System Admin.
      */
     public boolean hasAttendanceScanAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("GMP_CHECKER");
     }
@@ -683,24 +774,29 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to GMP Checker or System Admin. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to GMP Checker or System Admin. Your role (" + role
+                    + ") does not have permission.");
         }
     }
 
     /**
-     * Checks if caller can view the daily employee attendance table, scan logs, and exports.
+     * Checks if caller can view the daily employee attendance table, scan logs, and
+     * exports.
      * Allowed: HR, CEO, COO, Production Supervisor, Supervisor, System Admin.
      */
     public boolean hasAttendanceViewAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("HR") ||
-               roles.contains("CEO") ||
-               roles.contains("COO") ||
-               roles.contains("PRODUCTION_SUPERVISOR") ||
-               roles.contains("SUPERVISOR");
+                roles.contains("CEO") ||
+                roles.contains("COO") ||
+                roles.contains("PRODUCTION_SUPERVISOR") ||
+                roles.contains("SUPERVISOR");
     }
 
     public void requireAttendanceViewAccess(HttpServletRequest request, String operationDescription) {
@@ -709,9 +805,12 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to HR, Supervisors, or Management. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to HR, Supervisors, or Management. Your role (" + role
+                    + ") does not have permission.");
         }
     }
 
@@ -729,14 +828,17 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to HR or Management. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to HR or Management. Your role (" + role + ") does not have permission.");
         }
     }
 
     /**
-     * Checks if caller can read GMP hygiene checklist items (GMP Checker, Attendance viewers, System Admin).
+     * Checks if caller can read GMP hygiene checklist items (GMP Checker,
+     * Attendance viewers, System Admin).
      */
     public boolean hasGmpChecklistReadAccess(HttpServletRequest request) {
         return hasAttendanceScanAccess(request) || hasAttendanceViewAccess(request);
@@ -748,9 +850,78 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to GMP Checker, HR, Supervisors, or Management. Your role (" + role
+                    + ") does not have permission.");
+        }
+    }
+
+    // =========================================================================
+    // PREMISES SECURITY GATE QR PERMISSIONS
+    // =========================================================================
+
+    /**
+     * Checks if caller can operate the Security Guard gate scanner and sync offline gate scans.
+     * Allowed: Security Guard, System Admin.
+     */
+    public boolean hasGateScanAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) return true;
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("SECURITY_GUARD");
+    }
+
+    public void requireGateScanAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasGateScanAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
                 throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to GMP Checker, HR, Supervisors, or Management. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to Security Guard or System Admin. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Checks if caller can view daily premises gate logs, summaries, and CSV exports.
+     * Allowed: HR, CEO, COO, Production Supervisor, Supervisor, System Admin.
+     */
+    public boolean hasGateViewAccess(HttpServletRequest request) {
+        return hasAttendanceViewAccess(request);
+    }
+
+    public void requireGateViewAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasGateViewAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to HR, Supervisors, or Management. Your role (" + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Checks if caller can manually adjust or create gate log entries.
+     * Allowed: HR, CEO, COO, System Admin.
+     */
+    public boolean hasGateManageAccess(HttpServletRequest request) {
+        return hasHrManageAccess(request);
+    }
+
+    public void requireGateManageAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasGateManageAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to HR or Management. Your role (" + role + ") does not have permission.");
         }
     }
 }
