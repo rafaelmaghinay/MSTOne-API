@@ -1,10 +1,12 @@
 package com.mstiniofoodplant.mstone.dto.inventory;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 public class UnitOfMeasureRequest {
 
+    @JsonAlias("abbreviation")
     @NotBlank(message = "Unit code is required")
     @Size(max = 30, message = "Unit code must not exceed 30 characters")
     private String unitCode;
