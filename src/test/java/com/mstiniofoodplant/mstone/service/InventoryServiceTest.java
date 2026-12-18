@@ -1359,4 +1359,72 @@ class InventoryServiceTest {
         assertEquals("asc", response.getSortDir());
         verify(stockReceiptItemRepository, never()).countItemsByReceiptIds(any());
     }
+
+    @Test
+    void searchItemsPaged_SupportsQuantityAvailableAndUpdatedAtSorting() {
+        ArgumentCaptor<Pageable> availPageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        when(itemRepository.searchItemsPagedByAvailableQuantity(
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.eq(true),
+                availPageableCaptor.capture()))
+                .thenAnswer(inv -> Page.empty(inv.getArgument(6)));
+
+        PagedResponse<ItemResponse> availRes = inventoryService.searchItemsPaged(
+                null, null, null, null, null, 0, 50, "quantityAvailable", "desc");
+
+        assertEquals("quantityAvailable", availRes.getSortBy());
+        assertEquals("desc", availRes.getSortDir());
+        assertTrue(availPageableCaptor.getValue().getSort().isUnsorted());
+
+        ArgumentCaptor<Pageable> updatedPageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        when(itemRepository.searchItemsPaged(
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                updatedPageableCaptor.capture()))
+                .thenAnswer(inv -> Page.empty(inv.getArgument(5)));
+
+        PagedResponse<ItemResponse> updatedRes = inventoryService.searchItemsPaged(
+                null, null, null, null, null, 0, 50, "updatedAt", "desc");
+
+        assertEquals("updatedAt", updatedRes.getSortBy());
+        assertEquals("desc", updatedRes.getSortDir());
+        assertEquals(Sort.Direction.DESC, updatedPageableCaptor.getValue().getSort().getOrderFor("updatedAt").getDirection());
+
+        when(itemRepository.searchItemsPagedByLastStockAdded(
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.eq(true),
+                any(Pageable.class)))
+                .thenAnswer(inv -> Page.empty(inv.getArgument(6)));
+
+        PagedResponse<ItemResponse> addedStockRes = inventoryService.searchItemsPaged(
+                null, null, null, null, null, 0, 50, "lastStockAddedAt", "desc");
+        assertEquals("lastStockAddedAt", addedStockRes.getSortBy());
+        assertEquals("desc", addedStockRes.getSortDir());
+
+        when(itemRepository.searchItemsPagedByOnHandQuantity(
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.eq(true),
+                any(Pageable.class)))
+                .thenAnswer(inv -> Page.empty(inv.getArgument(6)));
+
+        PagedResponse<ItemResponse> onHandRes = inventoryService.searchItemsPaged(
+                null, null, null, null, null, 0, 50, "quantityOnHand", "desc");
+        assertEquals("quantityOnHand", onHandRes.getSortBy());
+        assertEquals("desc", onHandRes.getSortDir());
+    }
 }

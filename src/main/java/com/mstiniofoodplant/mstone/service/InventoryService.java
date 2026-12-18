@@ -492,17 +492,50 @@ public class InventoryService {
 
         String resolvedSortKey = normalizeItemSortKey(sortBy);
         String resolvedSortDir = ("desc".equalsIgnoreCase(sortDir)) ? "desc" : "asc";
-        Sort sort = buildItemSort(resolvedSortKey, resolvedSortDir);
-        Pageable pageable = PageRequest.of(safePage, safeSize, sort);
-
         String trimmedSearch = (search != null && !search.trim().isEmpty()) ? search.trim() : null;
-        Page<Item> itemsPage = itemRepository.searchItemsPaged(
-                categoryId,
-                trackingType,
-                isActive,
-                trimmedSearch,
-                lowStockOnly,
-                pageable);
+
+        Page<Item> itemsPage;
+        if ("quantityAvailable".equals(resolvedSortKey)) {
+            Pageable unsortedPageable = PageRequest.of(safePage, safeSize);
+            itemsPage = itemRepository.searchItemsPagedByAvailableQuantity(
+                    categoryId,
+                    trackingType,
+                    isActive,
+                    trimmedSearch,
+                    lowStockOnly,
+                    "desc".equalsIgnoreCase(resolvedSortDir),
+                    unsortedPageable);
+        } else if ("quantityOnHand".equals(resolvedSortKey)) {
+            Pageable unsortedPageable = PageRequest.of(safePage, safeSize);
+            itemsPage = itemRepository.searchItemsPagedByOnHandQuantity(
+                    categoryId,
+                    trackingType,
+                    isActive,
+                    trimmedSearch,
+                    lowStockOnly,
+                    "desc".equalsIgnoreCase(resolvedSortDir),
+                    unsortedPageable);
+        } else if ("lastStockAddedAt".equals(resolvedSortKey)) {
+            Pageable unsortedPageable = PageRequest.of(safePage, safeSize);
+            itemsPage = itemRepository.searchItemsPagedByLastStockAdded(
+                    categoryId,
+                    trackingType,
+                    isActive,
+                    trimmedSearch,
+                    lowStockOnly,
+                    "desc".equalsIgnoreCase(resolvedSortDir),
+                    unsortedPageable);
+        } else {
+            Sort sort = buildItemSort(resolvedSortKey, resolvedSortDir);
+            Pageable pageable = PageRequest.of(safePage, safeSize, sort);
+            itemsPage = itemRepository.searchItemsPaged(
+                    categoryId,
+                    trackingType,
+                    isActive,
+                    trimmedSearch,
+                    lowStockOnly,
+                    pageable);
+        }
 
         List<Item> pageItems = itemsPage.getContent();
         Map<UUID, BigDecimal[]> totalsByItemId = loadBalanceTotalsBatch(pageItems);
@@ -551,7 +584,9 @@ public class InventoryService {
         }
         return switch (sortBy.trim()) {
             case "itemCode", "itemName", "categoryName", "unitName", "trackingType",
-                 "minimumStock", "reorderQuantity", "unitCost", "isActive", "createdAt", "updatedAt" -> sortBy.trim();
+                 "quantityOnHand", "quantityAvailable", "lastStockAddedAt",
+                 "minimumStock", "reorderQuantity", "unitCost",
+                 "isActive", "createdAt", "updatedAt" -> sortBy.trim();
             default -> "itemCode";
         };
     }
