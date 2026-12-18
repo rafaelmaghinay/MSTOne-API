@@ -6,5 +6,7 @@ public enum InventoryMovementType {
     RECEIPT,
     ISSUE,
     RETURN,
-    ADJUSTMENT
+    ADJUSTMENT,
+    PROJECT_ISSUE,
+    PROJECT_RETURN
 }

@@ -1,0 +1,13 @@
+package com.mstiniofoodplant.mstone.enums;
+
+public enum ProjectLogEventType {
+    PROJECT_CREATED,
+    STATUS_CHANGE,
+    PHASE_PROGRESS,
+    MATERIAL_REQUESTED,
+    MATERIAL_RELEASED,
+    MATERIAL_REJECTED,
+    MATERIAL_CANCELLED,
+    MATERIAL_RETURNED,
+    INSPECTION_COMPLETED
+}

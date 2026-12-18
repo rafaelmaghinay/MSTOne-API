@@ -166,6 +166,7 @@ public class CurrentUserResolver {
                 roles.add("FINANCE");
                 roles.add("GMP_CHECKER");
                 roles.add("SECURITY_GUARD");
+                roles.add("PROJECT_MANAGER");
             }
         } catch (AccessDeniedException ignored) {
             // Unauthenticated or anonymous
@@ -178,21 +179,38 @@ public class CurrentUserResolver {
         if (roleName == null)
             return null;
         String raw = roleName.trim().toUpperCase().replaceAll("[\\s_\\-]+", "");
-        if (raw.equals("CEO")) return "CEO";
-        if (raw.equals("COO")) return "COO";
-        if (raw.equals("HR") || raw.equals("HRADMIN") || raw.equals("HUMANRESOURCES")) return "HR";
-        if (raw.equals("PRODUCTIONSUPERVISOR")) return "PRODUCTION_SUPERVISOR";
-        if (raw.equals("SUPERVISOR")) return "SUPERVISOR";
-        if (raw.equals("LINELEADER")) return "LINE_LEADER";
-        if (raw.equals("QA") || raw.equals("QAPERSONNEL") || raw.equals("QUALITYASSURANCE")) return "QA";
-        if (raw.equals("INVENTORY") || raw.equals("WAREHOUSE") || raw.equals("INVENTORYMANAGER")) return "INVENTORY";
-        if (raw.equals("STOCKCUSTODIAN") || raw.equals("CUSTODIAN") || raw.equals("BIRDSTOCKCUSTODIAN")) return "STOCK_CUSTODIAN";
-        if (raw.equals("FINANCE") || raw.equals("ACCOUNTING")) return "FINANCE";
-        if (raw.equals("PURCHASING")) return "PURCHASING";
-        if (raw.equals("GMPCHECKER") || raw.equals("GMP")) return "GMP_CHECKER";
-        if (raw.equals("SECURITYGUARD") || raw.equals("GUARD") || raw.equals("GATEGUARD") || raw.equals("SECURITY")) return "SECURITY_GUARD";
-        if (raw.equals("EMPLOYEE")) return "EMPLOYEE";
-        if (isMatchingSuperUserRole(roleName)) return "SUPERUSER";
+        if (raw.equals("CEO"))
+            return "CEO";
+        if (raw.equals("COO"))
+            return "COO";
+        if (raw.equals("HR") || raw.equals("HRADMIN") || raw.equals("HUMANRESOURCES"))
+            return "HR";
+        if (raw.equals("PRODUCTIONSUPERVISOR"))
+            return "PRODUCTION_SUPERVISOR";
+        if (raw.equals("SUPERVISOR"))
+            return "SUPERVISOR";
+        if (raw.equals("LINELEADER"))
+            return "LINE_LEADER";
+        if (raw.equals("QA") || raw.equals("QAPERSONNEL") || raw.equals("QUALITYASSURANCE"))
+            return "QA";
+        if (raw.equals("INVENTORY") || raw.equals("WAREHOUSE") || raw.equals("INVENTORYMANAGER"))
+            return "INVENTORY";
+        if (raw.equals("STOCKCUSTODIAN") || raw.equals("CUSTODIAN") || raw.equals("BIRDSTOCKCUSTODIAN"))
+            return "STOCK_CUSTODIAN";
+        if (raw.equals("FINANCE") || raw.equals("ACCOUNTING"))
+            return "FINANCE";
+        if (raw.equals("PURCHASING"))
+            return "PURCHASING";
+        if (raw.equals("GMPCHECKER") || raw.equals("GMP"))
+            return "GMP_CHECKER";
+        if (raw.equals("SECURITYGUARD") || raw.equals("GUARD") || raw.equals("GATEGUARD") || raw.equals("SECURITY"))
+            return "SECURITY_GUARD";
+        if (raw.equals("PROJECTMANAGER") || raw.equals("PM"))
+            return "PROJECT_MANAGER";
+        if (raw.equals("EMPLOYEE"))
+            return "EMPLOYEE";
+        if (isMatchingSuperUserRole(roleName))
+            return "SUPERUSER";
         return roleName.trim().toUpperCase();
     }
 
@@ -303,7 +321,8 @@ public class CurrentUserResolver {
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("PURCHASING") ||
                 roles.contains("SUPERVISOR") ||
-                roles.contains("FINANCE");
+                roles.contains("FINANCE") ||
+                roles.contains("PROJECT_MANAGER");
     }
 
     public void requireInventoryManageAccess(HttpServletRequest request, String operationDescription) {
@@ -331,6 +350,99 @@ public class CurrentUserResolver {
             }
             throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role ("
                     + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Checks if caller can view the Projects & Engineering module.
+     * Reuses existing roles (all authenticated staff with valid JWT can view
+     * projects).
+     */
+    public boolean hasProjectViewAccess(HttpServletRequest request) {
+        try {
+            resolveCurrentUserId(request);
+            return true;
+        } catch (AccessDeniedException e) {
+            return false;
+        }
+    }
+
+    public void requireProjectViewAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasProjectViewAccess(request)) {
+            throw new AccessDeniedException(
+                    "Access denied: " + operationDescription + " is restricted. Authentication required.");
+        }
+    }
+
+    /**
+     * Checks if caller can create/edit projects, phases, progress, and submit
+     * material requests.
+     * Existing roles: Superuser/Admin, CEO, COO, Inventory, Supervisor, Production
+     * Supervisor.
+     * Future PROJECT_MANAGER role can be added here in one line.
+     */
+    public boolean hasProjectManageAccess(HttpServletRequest request) {
+        if (hasInventoryManageAccess(request)) {
+            return true;
+        }
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("SUPERVISOR") ||
+                roles.contains("PRODUCTION_SUPERVISOR") ||
+                roles.contains("PROJECT_MANAGER");
+    }
+
+    public void requireProjectManageAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasProjectManageAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Your role ("
+                    + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Checks if caller can release/reject/receive returns for project material
+     * requests
+     * or bypass requests with Direct Warehouse Release.
+     */
+    public boolean hasProjectWarehouseReleaseAccess(HttpServletRequest request) {
+        return hasInventoryManageAccess(request);
+    }
+
+    public void requireProjectWarehouseReleaseAccess(HttpServletRequest request, String operationDescription) {
+        requireInventoryManageAccess(request, operationDescription);
+    }
+
+    /**
+     * Checks if caller can inspect and mark a project as COMPLETED.
+     * Existing roles: Superuser/Admin, CEO, COO (plus future PROJECT_MANAGER).
+     */
+    public boolean hasProjectInspectionAccess(HttpServletRequest request) {
+        if (isSuperUser(request)) {
+            return true;
+        }
+        java.util.Set<String> roles = resolveCurrentUserRoles(request);
+        return roles.contains("CEO") ||
+                roles.contains("COO") ||
+                roles.contains("PROJECT_MANAGER");
+    }
+
+    public void requireProjectInspectionAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasProjectInspectionAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to Management / Inspectors. Your role (" + role + ") does not have permission.");
         }
     }
 
@@ -864,11 +976,13 @@ public class CurrentUserResolver {
     // =========================================================================
 
     /**
-     * Checks if caller can operate the Security Guard gate scanner and sync offline gate scans.
+     * Checks if caller can operate the Security Guard gate scanner and sync offline
+     * gate scans.
      * Allowed: Security Guard, System Admin.
      */
     public boolean hasGateScanAccess(HttpServletRequest request) {
-        if (isSuperUser(request)) return true;
+        if (isSuperUser(request))
+            return true;
         java.util.Set<String> roles = resolveCurrentUserRoles(request);
         return roles.contains("SECURITY_GUARD");
     }
@@ -879,14 +993,18 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to Security Guard or System Admin. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to Security Guard or System Admin. Your role (" + role
+                    + ") does not have permission.");
         }
     }
 
     /**
-     * Checks if caller can view daily premises gate logs, summaries, and CSV exports.
+     * Checks if caller can view daily premises gate logs, summaries, and CSV
+     * exports.
      * Allowed: HR, CEO, COO, Production Supervisor, Supervisor, System Admin.
      */
     public boolean hasGateViewAccess(HttpServletRequest request) {
@@ -899,9 +1017,12 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to HR, Supervisors, or Management. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to HR, Supervisors, or Management. Your role (" + role
+                    + ") does not have permission.");
         }
     }
 
@@ -919,9 +1040,11 @@ public class CurrentUserResolver {
             try {
                 role = resolveCurrentUserRole(request);
             } catch (AccessDeniedException e) {
-                throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted. Authentication required.");
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
             }
-            throw new AccessDeniedException("Access denied: " + operationDescription + " is restricted to HR or Management. Your role (" + role + ") does not have permission.");
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to HR or Management. Your role (" + role + ") does not have permission.");
         }
     }
 }
