@@ -138,13 +138,13 @@ class AttendanceServiceTest {
         LocalDateTime now = LocalDateTime.of(2026, 4, 15, 7, 30);
         AttendanceService service = serviceAt(now);
 
-        when(employeesRepository.findByQrToken("qr-token-emp-001")).thenReturn(Optional.of(employee));
+        when(employeesRepository.findById(employee.getId())).thenReturn(Optional.of(employee));
         when(dailyAttendanceRepository.findFirstByEmployeeIdAndTimeOutIsNullOrderByTimeInDesc(employee.getId()))
                 .thenReturn(Optional.empty());
         when(attendanceScanLogRepository.findFirstByEmployeeIdOrderByScannedAtDesc(employee.getId()))
                 .thenReturn(Optional.empty());
 
-        AttendanceScanPreviewResponse preview = service.previewScan("qr-token-emp-001", null, mockRequest);
+        AttendanceScanPreviewResponse preview = service.previewScan(employee.getId(), null, mockRequest);
 
         assertEquals(AttendanceScanType.TIME_IN, preview.getResolvedScanType());
         assertEquals(AttendanceScanMode.AUTO, preview.getModeUsed());
@@ -160,7 +160,7 @@ class AttendanceServiceTest {
         AttendanceService service = serviceAt(now);
         stubScannerAuth();
 
-        when(employeesRepository.findByQrToken("qr-token-emp-001")).thenReturn(Optional.of(employee));
+        when(employeesRepository.findById(employee.getId())).thenReturn(Optional.of(employee));
         when(attendanceScanLogRepository.findFirstByEmployeeIdOrderByScannedAtDesc(employee.getId()))
                 .thenReturn(Optional.empty());
         when(dailyAttendanceRepository.findFirstByEmployeeIdAndTimeOutIsNullOrderByTimeInDesc(employee.getId()))
@@ -178,7 +178,9 @@ class AttendanceServiceTest {
         when(attendanceBreakRepository.findByAttendanceIdOrderByBreakOutAsc(any())).thenReturn(List.of());
 
         AttendanceScanRequest request = new AttendanceScanRequest();
-        request.setQrToken("qr-token-emp-001");
+        request.setEmployeeId(employee.getId());
+        request.setMatchConfidence(0.8921);
+        request.setLivenessScore(0.9510);
         request.setGmpStatus(GmpCheckStatus.PASSED);
 
         AttendanceScanResultResponse result = service.recordScan(request, mockRequest);
@@ -187,6 +189,9 @@ class AttendanceServiceTest {
         assertEquals(AttendanceScanType.TIME_IN, result.getScanType());
         assertEquals(AttendanceScanMode.AUTO, result.getModeUsed());
         assertEquals(GmpCheckStatus.PASSED, result.getGmpStatus());
+        assertEquals("FACE", result.getVerificationMethod());
+        assertEquals(0.8921, result.getMatchConfidence(), 0.0001);
+        assertEquals(0.9510, result.getLivenessScore(), 0.0001);
         assertNotNull(result.getAttendance());
         assertEquals(LocalDate.of(2026, 4, 15), result.getAttendance().getWorkDate());
         assertEquals(AttendanceStatus.PRESENT, result.getAttendance().getStatus());
@@ -199,7 +204,7 @@ class AttendanceServiceTest {
         AttendanceService service = serviceAt(now);
         stubScannerAuth();
 
-        when(employeesRepository.findByQrToken("qr-token-emp-001")).thenReturn(Optional.of(employee));
+        when(employeesRepository.findById(employee.getId())).thenReturn(Optional.of(employee));
         when(attendanceScanLogRepository.findFirstByEmployeeIdOrderByScannedAtDesc(employee.getId()))
                 .thenReturn(Optional.empty());
         when(dailyAttendanceRepository.findFirstByEmployeeIdAndTimeOutIsNullOrderByTimeInDesc(employee.getId()))
@@ -211,7 +216,7 @@ class AttendanceServiceTest {
         });
 
         AttendanceScanRequest request = new AttendanceScanRequest();
-        request.setQrToken("qr-token-emp-001");
+        request.setEmployeeId(employee.getId());
         request.setGmpStatus(GmpCheckStatus.DENIED);
         request.setGmpFailedItems(List.of("HAIRNET", "NO_JEWELRY"));
         request.setRemarks("Wearing earrings, no hairnet");
@@ -247,7 +252,7 @@ class AttendanceServiceTest {
         openShift.setStatus(AttendanceStatus.PRESENT);
         openShift.setGmpStatus(GmpCheckStatus.PASSED);
 
-        when(employeesRepository.findByQrToken("qr-token-emp-001")).thenReturn(Optional.of(employee));
+        when(employeesRepository.findById(employee.getId())).thenReturn(Optional.of(employee));
         when(attendanceScanLogRepository.findFirstByEmployeeIdOrderByScannedAtDesc(employee.getId()))
                 .thenReturn(Optional.empty());
         when(dailyAttendanceRepository.findFirstByEmployeeIdAndTimeOutIsNullOrderByTimeInDesc(employee.getId()))
@@ -263,7 +268,7 @@ class AttendanceServiceTest {
         when(attendanceBreakRepository.findByAttendanceIdOrderByBreakOutAsc(openShift.getId())).thenReturn(List.of());
 
         AttendanceScanRequest request = new AttendanceScanRequest();
-        request.setQrToken("qr-token-emp-001");
+        request.setEmployeeId(employee.getId());
         request.setGmpStatus(GmpCheckStatus.FLAGGED); // Should be ignored on exit scan!
 
         AttendanceScanResultResponse result = service.recordScan(request, mockRequest);
@@ -293,7 +298,7 @@ class AttendanceServiceTest {
         AttendanceService breakOutService = serviceAt(breakOutTime);
         stubScannerAuth();
 
-        when(employeesRepository.findByQrToken("qr-token-emp-001")).thenReturn(Optional.of(employee));
+        when(employeesRepository.findById(employee.getId())).thenReturn(Optional.of(employee));
         when(attendanceScanLogRepository.findFirstByEmployeeIdOrderByScannedAtDesc(employee.getId()))
                 .thenReturn(Optional.empty());
         when(dailyAttendanceRepository.findFirstByEmployeeIdAndTimeOutIsNullOrderByTimeInDesc(employee.getId()))
@@ -319,7 +324,7 @@ class AttendanceServiceTest {
         when(attendanceBreakRepository.findByAttendanceIdOrderByBreakOutAsc(attendanceId)).thenReturn(List.of(savedBreak));
 
         AttendanceScanRequest breakOutReq = new AttendanceScanRequest();
-        breakOutReq.setQrToken("qr-token-emp-001");
+        breakOutReq.setEmployeeId(employee.getId());
         breakOutReq.setOverrideScanType(AttendanceScanType.BREAK_OUT);
 
         AttendanceScanResultResponse breakOutRes = breakOutService.recordScan(breakOutReq, mockRequest);
@@ -337,7 +342,7 @@ class AttendanceServiceTest {
                 .thenReturn(Optional.of(savedBreak));
 
         AttendanceScanRequest breakInReq = new AttendanceScanRequest();
-        breakInReq.setQrToken("qr-token-emp-001");
+        breakInReq.setEmployeeId(employee.getId());
         breakInReq.setGmpStatus(GmpCheckStatus.FLAGGED);
         breakInReq.setGmpFailedItems(List.of("FACE_MASK"));
         breakInReq.setRemarks("Issued replacement mask");
@@ -370,7 +375,7 @@ class AttendanceServiceTest {
         nightShift.setStatus(AttendanceStatus.PRESENT);
         nightShift.setGmpStatus(GmpCheckStatus.PASSED);
 
-        when(employeesRepository.findByQrToken("qr-token-emp-001")).thenReturn(Optional.of(employee));
+        when(employeesRepository.findById(employee.getId())).thenReturn(Optional.of(employee));
         when(attendanceScanLogRepository.findFirstByEmployeeIdOrderByScannedAtDesc(employee.getId()))
                 .thenReturn(Optional.empty());
         when(dailyAttendanceRepository.findFirstByEmployeeIdAndTimeOutIsNullOrderByTimeInDesc(employee.getId()))
@@ -386,7 +391,7 @@ class AttendanceServiceTest {
         when(attendanceBreakRepository.findByAttendanceIdOrderByBreakOutAsc(nightShift.getId())).thenReturn(List.of());
 
         AttendanceScanRequest req = new AttendanceScanRequest();
-        req.setQrToken("qr-token-emp-001");
+        req.setEmployeeId(employee.getId());
 
         AttendanceScanResultResponse result = service.recordScan(req, mockRequest);
 
@@ -412,7 +417,7 @@ class AttendanceServiceTest {
         staleShift.setStatus(AttendanceStatus.PRESENT);
         staleShift.setGmpStatus(GmpCheckStatus.PASSED);
 
-        when(employeesRepository.findByQrToken("qr-token-emp-001")).thenReturn(Optional.of(employee));
+        when(employeesRepository.findById(employee.getId())).thenReturn(Optional.of(employee));
         when(attendanceScanLogRepository.findFirstByEmployeeIdOrderByScannedAtDesc(employee.getId()))
                 .thenReturn(Optional.empty());
         when(dailyAttendanceRepository.findFirstByEmployeeIdAndTimeOutIsNullOrderByTimeInDesc(employee.getId()))
@@ -430,7 +435,7 @@ class AttendanceServiceTest {
         when(attendanceBreakRepository.findByAttendanceIdOrderByBreakOutAsc(any())).thenReturn(List.of());
 
         AttendanceScanRequest req = new AttendanceScanRequest();
-        req.setQrToken("qr-token-emp-001");
+        req.setEmployeeId(employee.getId());
         req.setGmpStatus(GmpCheckStatus.PASSED);
 
         AttendanceScanResultResponse result = service.recordScan(req, mockRequest);
@@ -451,12 +456,12 @@ class AttendanceServiceTest {
         AttendanceScanLog recentLog = new AttendanceScanLog();
         recentLog.setScannedAt(lastScanAt);
 
-        when(employeesRepository.findByQrToken("qr-token-emp-001")).thenReturn(Optional.of(employee));
+        when(employeesRepository.findById(employee.getId())).thenReturn(Optional.of(employee));
         when(attendanceScanLogRepository.findFirstByEmployeeIdOrderByScannedAtDesc(employee.getId()))
                 .thenReturn(Optional.of(recentLog));
 
         AttendanceScanRequest blockedReq = new AttendanceScanRequest();
-        blockedReq.setQrToken("qr-token-emp-001");
+        blockedReq.setEmployeeId(employee.getId());
         blockedReq.setBypassCooldown(false);
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
@@ -479,7 +484,7 @@ class AttendanceServiceTest {
         when(attendanceBreakRepository.findByAttendanceIdOrderByBreakOutAsc(any())).thenReturn(List.of());
 
         AttendanceScanRequest bypassReq = new AttendanceScanRequest();
-        bypassReq.setQrToken("qr-token-emp-001");
+        bypassReq.setEmployeeId(employee.getId());
         bypassReq.setBypassCooldown(true);
         bypassReq.setGmpStatus(GmpCheckStatus.PASSED);
 

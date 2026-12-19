@@ -25,6 +25,9 @@ public class GateLogResponse {
     private UUID scannedById;
     private String scannedByName;
     private String remarks;
+    private String verificationMethod;
+    private Double matchConfidence;
+    private Double livenessScore;
     private Boolean isManuallyAdjusted;
     private String adjustedByName;
     private String adjustmentReason;
@@ -68,6 +71,12 @@ public class GateLogResponse {
     public void setScannedByName(String scannedByName) { this.scannedByName = scannedByName; }
     public String getRemarks() { return remarks; }
     public void setRemarks(String remarks) { this.remarks = remarks; }
+    public String getVerificationMethod() { return verificationMethod; }
+    public void setVerificationMethod(String verificationMethod) { this.verificationMethod = verificationMethod; }
+    public Double getMatchConfidence() { return matchConfidence; }
+    public void setMatchConfidence(Double matchConfidence) { this.matchConfidence = matchConfidence; }
+    public Double getLivenessScore() { return livenessScore; }
+    public void setLivenessScore(Double livenessScore) { this.livenessScore = livenessScore; }
     public Boolean getIsManuallyAdjusted() { return isManuallyAdjusted; }
     public void setIsManuallyAdjusted(Boolean isManuallyAdjusted) { this.isManuallyAdjusted = isManuallyAdjusted; }
     public String getAdjustedByName() { return adjustedByName; }

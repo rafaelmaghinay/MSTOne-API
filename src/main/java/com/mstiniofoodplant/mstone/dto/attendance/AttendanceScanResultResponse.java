@@ -24,6 +24,9 @@ public class AttendanceScanResultResponse {
     private String departmentName;
     private DailyAttendanceResponse attendance;
     private UUID scanLogId;
+    private String verificationMethod;
+    private Double matchConfidence;
+    private Double livenessScore;
 
     public AttendanceScanResultResponse() {
     }
@@ -56,4 +59,10 @@ public class AttendanceScanResultResponse {
     public void setAttendance(DailyAttendanceResponse attendance) { this.attendance = attendance; }
     public UUID getScanLogId() { return scanLogId; }
     public void setScanLogId(UUID scanLogId) { this.scanLogId = scanLogId; }
+    public String getVerificationMethod() { return verificationMethod; }
+    public void setVerificationMethod(String verificationMethod) { this.verificationMethod = verificationMethod; }
+    public Double getMatchConfidence() { return matchConfidence; }
+    public void setMatchConfidence(Double matchConfidence) { this.matchConfidence = matchConfidence; }
+    public Double getLivenessScore() { return livenessScore; }
+    public void setLivenessScore(Double livenessScore) { this.livenessScore = livenessScore; }
 }

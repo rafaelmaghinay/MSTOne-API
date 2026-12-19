@@ -6,7 +6,7 @@ import java.util.UUID;
 
 public class GateBatchSyncItemResult {
     private UUID clientEventId;
-    private String qrToken;
+    private UUID employeeId;
     private GateBatchItemStatus status;
     private String message;
     private GateScanResultResponse result;
@@ -16,8 +16,8 @@ public class GateBatchSyncItemResult {
 
     public UUID getClientEventId() { return clientEventId; }
     public void setClientEventId(UUID clientEventId) { this.clientEventId = clientEventId; }
-    public String getQrToken() { return qrToken; }
-    public void setQrToken(String qrToken) { this.qrToken = qrToken; }
+    public UUID getEmployeeId() { return employeeId; }
+    public void setEmployeeId(UUID employeeId) { this.employeeId = employeeId; }
     public GateBatchItemStatus getStatus() { return status; }
     public void setStatus(GateBatchItemStatus status) { this.status = status; }
     public String getMessage() { return message; }

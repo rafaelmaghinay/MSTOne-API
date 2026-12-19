@@ -1,6 +1,7 @@
 package com.mstiniofoodplant.mstone.service;
 
 import com.mstiniofoodplant.mstone.dto.PagedResponse;
+import com.mstiniofoodplant.mstone.dto.face.FaceEmbeddingEntryResponse;
 import com.mstiniofoodplant.mstone.dto.gate.GateBatchSyncItemResult;
 import com.mstiniofoodplant.mstone.dto.gate.GateBatchSyncRequest;
 import com.mstiniofoodplant.mstone.dto.gate.GateBatchSyncResponse;
@@ -17,10 +18,12 @@ import com.mstiniofoodplant.mstone.enums.GateBatchItemStatus;
 import com.mstiniofoodplant.mstone.enums.GateDirection;
 import com.mstiniofoodplant.mstone.enums.GateScanMode;
 import com.mstiniofoodplant.mstone.model.DailyAttendance;
+import com.mstiniofoodplant.mstone.model.EmployeeFaceEmbedding;
 import com.mstiniofoodplant.mstone.model.Employees;
 import com.mstiniofoodplant.mstone.model.GateLog;
 import com.mstiniofoodplant.mstone.model.Users;
 import com.mstiniofoodplant.mstone.repository.DailyAttendanceRepository;
+import com.mstiniofoodplant.mstone.repository.EmployeeFaceEmbeddingRepository;
 import com.mstiniofoodplant.mstone.repository.EmployeesRepository;
 import com.mstiniofoodplant.mstone.repository.GateLogRepository;
 import com.mstiniofoodplant.mstone.repository.UsersRepository;
@@ -35,6 +38,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -43,6 +48,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -90,6 +96,7 @@ public class GateService {
     private final GateLogRepository gateLogRepository;
     private final DailyAttendanceRepository dailyAttendanceRepository;
     private final EmployeesRepository employeesRepository;
+    private final EmployeeFaceEmbeddingRepository employeeFaceEmbeddingRepository;
     private final UsersRepository usersRepository;
     private final CurrentUserResolver currentUserResolver;
     private final Clock clock;
@@ -99,12 +106,14 @@ public class GateService {
             GateLogRepository gateLogRepository,
             DailyAttendanceRepository dailyAttendanceRepository,
             EmployeesRepository employeesRepository,
+            EmployeeFaceEmbeddingRepository employeeFaceEmbeddingRepository,
             UsersRepository usersRepository,
             CurrentUserResolver currentUserResolver) {
         this(
                 gateLogRepository,
                 dailyAttendanceRepository,
                 employeesRepository,
+                employeeFaceEmbeddingRepository,
                 usersRepository,
                 currentUserResolver,
                 Clock.systemDefaultZone()
@@ -115,34 +124,57 @@ public class GateService {
             GateLogRepository gateLogRepository,
             DailyAttendanceRepository dailyAttendanceRepository,
             EmployeesRepository employeesRepository,
+            EmployeeFaceEmbeddingRepository employeeFaceEmbeddingRepository,
             UsersRepository usersRepository,
             CurrentUserResolver currentUserResolver,
             Clock clock) {
         this.gateLogRepository = gateLogRepository;
         this.dailyAttendanceRepository = dailyAttendanceRepository;
         this.employeesRepository = employeesRepository;
+        this.employeeFaceEmbeddingRepository = employeeFaceEmbeddingRepository;
         this.usersRepository = usersRepository;
         this.currentUserResolver = currentUserResolver;
         this.clock = clock;
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public List<GateRosterEntryResponse> getGateRoster(HttpServletRequest httpRequest) {
         currentUserResolver.requireGateScanAccess(httpRequest, "Downloading premises gate roster");
 
         List<Employees> activeEmployees = employeesRepository
                 .findByEmploymentStatusIgnoreCaseOrderByEmployeeNumberAsc("ACTIVE");
 
+        List<UUID> employeeIds = activeEmployees.stream()
+                .map(Employees::getId)
+                .collect(Collectors.toList());
+
+        Map<UUID, List<FaceEmbeddingEntryResponse>> embeddingsByEmployee = new HashMap<>();
+        if (!employeeIds.isEmpty() && employeeFaceEmbeddingRepository != null) {
+            List<EmployeeFaceEmbedding> activeEmbeddings = employeeFaceEmbeddingRepository
+                    .findActiveByEmployeeIds(employeeIds);
+            for (EmployeeFaceEmbedding emb : activeEmbeddings) {
+                if (emb.getEmployee() == null || emb.getEmployee().getId() == null) continue;
+                embeddingsByEmployee
+                        .computeIfAbsent(emb.getEmployee().getId(), k -> new ArrayList<>())
+                        .add(new FaceEmbeddingEntryResponse(
+                                emb.getId(),
+                                emb.getPoseLabel(),
+                                emb.getEmbeddingModel(),
+                                emb.getEmbeddingDim() != null ? emb.getEmbeddingDim() : 0,
+                                FaceEnrollmentService.deserializeVector(emb.getEmbeddingVector()),
+                                emb.getQualityScore() != null ? emb.getQualityScore().doubleValue() : null,
+                                emb.getEnrolledAt()
+                        ));
+            }
+        }
+
         List<GateRosterEntryResponse> roster = new ArrayList<>(activeEmployees.size());
         for (Employees emp : activeEmployees) {
-            if (emp.getGateQrToken() == null || emp.getGateQrToken().trim().isEmpty()) {
-                emp.setGateQrToken("GATE-" + UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT));
-                emp.setUpdatedAt(LocalDateTime.now(clock));
-                employeesRepository.save(emp);
-            }
-
             Optional<GateLog> latestLog = gateLogRepository
                     .findFirstByEmployeeIdOrderByEventTimestampDesc(emp.getId());
+
+            List<FaceEmbeddingEntryResponse> faceEntries = embeddingsByEmployee
+                    .getOrDefault(emp.getId(), Collections.emptyList());
 
             GateRosterEntryResponse entry = new GateRosterEntryResponse();
             entry.setEmployeeId(emp.getId());
@@ -151,7 +183,8 @@ public class GateService {
             entry.setDepartmentName(emp.getDepartment() != null ? emp.getDepartment().getDeptName() : null);
             entry.setRole(emp.getRole());
             entry.setEmploymentStatus(emp.getEmploymentStatus());
-            entry.setGateQrToken(emp.getGateQrToken());
+            entry.setFaceEnrolledCount(faceEntries.size());
+            entry.setFaceEmbeddings(faceEntries);
             if (latestLog.isPresent()) {
                 entry.setLastDirection(latestLog.get().getDirection());
                 entry.setLastEventTimestamp(latestLog.get().getEventTimestamp());
@@ -163,7 +196,7 @@ public class GateService {
 
     @Transactional
     public GateScanResultResponse recordScan(GateScanRequest request, HttpServletRequest httpRequest) {
-        currentUserResolver.requireGateScanAccess(httpRequest, "Recording premises gate QR scan");
+        currentUserResolver.requireGateScanAccess(httpRequest, "Recording premises gate face scan");
         UUID guardUserId = currentUserResolver.resolveCurrentUserId(httpRequest);
         Users guard = usersRepository.findById(guardUserId).orElse(null);
         return processSingleScan(request, guard);
@@ -196,7 +229,7 @@ public class GateService {
         for (GateScanRequest item : incoming) {
             GateBatchSyncItemResult itemResult = new GateBatchSyncItemResult();
             itemResult.setClientEventId(item.getClientEventId());
-            itemResult.setQrToken(item.getQrToken());
+            itemResult.setEmployeeId(item.getEmployeeId());
             try {
                 if (item.getWasOffline() == null) {
                     item.setWasOffline(true);
@@ -239,8 +272,8 @@ public class GateService {
             }
         }
 
-        // 2. Validate token prefix & resolve active employee strictly by gateQrToken
-        Employees employee = resolveActiveEmployeeByGateQrToken(request.getQrToken());
+        // 2. Resolve active employee by employeeId matched via on-device facial recognition
+        Employees employee = resolveActiveEmployeeById(request.getEmployeeId());
 
         // 3. Determine authoritative eventTimestamp vs server syncedAt
         LocalDateTime serverNow = LocalDateTime.now(clock);
@@ -298,6 +331,9 @@ public class GateService {
         log.setWasOffline(wasOffline);
         log.setScannedBy(guard);
         log.setRemarks(trimToNull(request.getRemarks()));
+        log.setVerificationMethod(normalizeVerificationMethod(request.getVerificationMethod()));
+        log.setMatchConfidence(toScaledScore(request.getMatchConfidence()));
+        log.setLivenessScore(toScaledScore(request.getLivenessScore()));
         log.setIsManuallyAdjusted(false);
 
         GateLog saved = gateLogRepository.save(log);
@@ -771,22 +807,12 @@ public class GateService {
     // VALIDATION & MAPPING HELPERS
     // =========================================================================
 
-    private Employees resolveActiveEmployeeByGateQrToken(String qrToken) {
-        if (qrToken == null || qrToken.trim().isEmpty()) {
-            throw new IllegalArgumentException("Gate QR token is required");
+    private Employees resolveActiveEmployeeById(UUID employeeId) {
+        if (employeeId == null) {
+            throw new IllegalArgumentException("Employee ID is required");
         }
-        String trimmed = qrToken.trim();
-        String upper = trimmed.toUpperCase(Locale.ROOT);
-        if (upper.startsWith("MSTONE-")) {
-            throw new IllegalArgumentException(
-                    "Wrong QR badge: this is a Plant GMP badge. Please scan the employee's Premises Gate Pass QR.");
-        }
-        if (!upper.startsWith("GATE-")) {
-            throw new IllegalArgumentException(
-                    "Unrecognized QR format. Please scan a valid Premises Gate Pass QR (GATE-...).");
-        }
-        Employees employee = employeesRepository.findByGateQrToken(trimmed)
-                .orElseThrow(() -> new NoSuchElementException("Invalid or revoked Premises Gate Pass QR code"));
+        Employees employee = employeesRepository.findById(employeeId)
+                .orElseThrow(() -> new NoSuchElementException("Employee not found: " + employeeId));
 
         String empStatus = employee.getEmploymentStatus();
         if (empStatus != null && INACTIVE_EMPLOYMENT_STATUSES.contains(empStatus.trim().toUpperCase(Locale.ROOT))) {
@@ -794,6 +820,18 @@ public class GateService {
                     + " is not active (" + empStatus + ") and cannot cross the gate");
         }
         return employee;
+    }
+
+    private String normalizeVerificationMethod(String method) {
+        if (method == null || method.isBlank()) return "FACE";
+        String cleaned = method.trim().toUpperCase(Locale.ROOT);
+        return cleaned.length() > 20 ? cleaned.substring(0, 20) : cleaned;
+    }
+
+    private BigDecimal toScaledScore(Double value) {
+        if (value == null || !Double.isFinite(value)) return null;
+        double clamped = Math.max(0.0, Math.min(1.0, value));
+        return BigDecimal.valueOf(clamped).setScale(4, RoundingMode.HALF_UP);
     }
 
     private void validateOfflineTimestamp(LocalDateTime eventTimestamp, LocalDateTime serverNow) {
@@ -852,6 +890,9 @@ public class GateService {
         res.setWasOffline(Boolean.TRUE.equals(log.getWasOffline()));
         res.setScannedByName(formatUserName(log.getScannedBy()));
         res.setRemarks(log.getRemarks());
+        res.setVerificationMethod(log.getVerificationMethod());
+        res.setMatchConfidence(log.getMatchConfidence() != null ? log.getMatchConfidence().doubleValue() : null);
+        res.setLivenessScore(log.getLivenessScore() != null ? log.getLivenessScore().doubleValue() : null);
         res.setMessage(message);
         return res;
     }
@@ -881,6 +922,9 @@ public class GateService {
             dto.setScannedByName(formatUserName(log.getScannedBy()));
         }
         dto.setRemarks(log.getRemarks());
+        dto.setVerificationMethod(log.getVerificationMethod());
+        dto.setMatchConfidence(log.getMatchConfidence() != null ? log.getMatchConfidence().doubleValue() : null);
+        dto.setLivenessScore(log.getLivenessScore() != null ? log.getLivenessScore().doubleValue() : null);
         dto.setIsManuallyAdjusted(log.getIsManuallyAdjusted());
         dto.setAdjustedByName(formatUserName(log.getAdjustedBy()));
         dto.setAdjustmentReason(log.getAdjustmentReason());

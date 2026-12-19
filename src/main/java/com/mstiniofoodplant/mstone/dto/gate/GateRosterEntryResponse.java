@@ -1,8 +1,11 @@
 package com.mstiniofoodplant.mstone.dto.gate;
 
+import com.mstiniofoodplant.mstone.dto.face.FaceEmbeddingEntryResponse;
 import com.mstiniofoodplant.mstone.enums.GateDirection;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 
 public class GateRosterEntryResponse {
@@ -12,7 +15,8 @@ public class GateRosterEntryResponse {
     private String departmentName;
     private String role;
     private String employmentStatus;
-    private String gateQrToken;
+    private int faceEnrolledCount;
+    private List<FaceEmbeddingEntryResponse> faceEmbeddings = Collections.emptyList();
     private GateDirection lastDirection;
     private LocalDateTime lastEventTimestamp;
 
@@ -31,8 +35,12 @@ public class GateRosterEntryResponse {
     public void setRole(String role) { this.role = role; }
     public String getEmploymentStatus() { return employmentStatus; }
     public void setEmploymentStatus(String employmentStatus) { this.employmentStatus = employmentStatus; }
-    public String getGateQrToken() { return gateQrToken; }
-    public void setGateQrToken(String gateQrToken) { this.gateQrToken = gateQrToken; }
+    public int getFaceEnrolledCount() { return faceEnrolledCount; }
+    public void setFaceEnrolledCount(int faceEnrolledCount) { this.faceEnrolledCount = faceEnrolledCount; }
+    public List<FaceEmbeddingEntryResponse> getFaceEmbeddings() { return faceEmbeddings; }
+    public void setFaceEmbeddings(List<FaceEmbeddingEntryResponse> faceEmbeddings) {
+        this.faceEmbeddings = faceEmbeddings != null ? faceEmbeddings : Collections.emptyList();
+    }
     public GateDirection getLastDirection() { return lastDirection; }
     public void setLastDirection(GateDirection lastDirection) { this.lastDirection = lastDirection; }
     public LocalDateTime getLastEventTimestamp() { return lastEventTimestamp; }

@@ -20,6 +20,7 @@ import com.mstiniofoodplant.mstone.model.Employees;
 import com.mstiniofoodplant.mstone.model.GateLog;
 import com.mstiniofoodplant.mstone.model.Users;
 import com.mstiniofoodplant.mstone.repository.DailyAttendanceRepository;
+import com.mstiniofoodplant.mstone.repository.EmployeeFaceEmbeddingRepository;
 import com.mstiniofoodplant.mstone.repository.EmployeesRepository;
 import com.mstiniofoodplant.mstone.repository.GateLogRepository;
 import com.mstiniofoodplant.mstone.repository.UsersRepository;
@@ -59,6 +60,9 @@ class GateServiceTest {
 
     @Mock
     private EmployeesRepository employeesRepository;
+
+    @Mock
+    private EmployeeFaceEmbeddingRepository employeeFaceEmbeddingRepository;
 
     @Mock
     private UsersRepository usersRepository;
@@ -106,6 +110,7 @@ class GateServiceTest {
                 gateLogRepository,
                 dailyAttendanceRepository,
                 employeesRepository,
+                employeeFaceEmbeddingRepository,
                 usersRepository,
                 currentUserResolver,
                 fixedClock
@@ -118,16 +123,16 @@ class GateServiceTest {
     }
 
     @Test
-    void recordScan_RejectsPlantGmpQrBadgeWithClearMessage() {
+    void recordScan_RejectsMissingEmployeeId() {
         GateService service = serviceAt(LocalDateTime.of(2026, 12, 17, 7, 30));
         stubGuardAuth();
 
         GateScanRequest req = new GateScanRequest();
-        req.setQrToken("MSTONE-PLANT001");
+        req.setEmployeeId(null);
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> service.recordScan(req, mockRequest));
-        assertTrue(ex.getMessage().contains("Plant GMP badge"));
+        assertTrue(ex.getMessage().contains("Employee ID is required"));
     }
 
     @Test
@@ -136,7 +141,7 @@ class GateServiceTest {
         GateService service1 = serviceAt(firstScan);
         stubGuardAuth();
 
-        when(employeesRepository.findByGateQrToken("GATE-PREMISES001")).thenReturn(Optional.of(employee));
+        when(employeesRepository.findById(employee.getId())).thenReturn(Optional.of(employee));
         when(gateLogRepository.findFirstByEmployeeIdOrderByEventTimestampDesc(employee.getId()))
                 .thenReturn(Optional.empty());
         when(gateLogRepository.save(any(GateLog.class))).thenAnswer(inv -> {
@@ -146,12 +151,17 @@ class GateServiceTest {
         });
 
         GateScanRequest inReq = new GateScanRequest();
-        inReq.setQrToken("GATE-PREMISES001");
+        inReq.setEmployeeId(employee.getId());
+        inReq.setMatchConfidence(0.8842);
+        inReq.setLivenessScore(0.9712);
 
         GateScanResultResponse inRes = service1.recordScan(inReq, mockRequest);
         assertTrue(inRes.isRecorded());
         assertEquals(GateDirection.IN, inRes.getDirection());
         assertEquals(GateScanMode.AUTO, inRes.getModeUsed());
+        assertEquals("FACE", inRes.getVerificationMethod());
+        assertEquals(0.8842, inRes.getMatchConfidence(), 0.0001);
+        assertEquals(0.9712, inRes.getLivenessScore(), 0.0001);
 
         // 30 seconds later (< 60s cooldown) -> blocked
         GateLog savedIn = new GateLog();
@@ -166,13 +176,13 @@ class GateServiceTest {
                 .thenReturn(Optional.of(savedIn));
 
         GateScanRequest blockedReq = new GateScanRequest();
-        blockedReq.setQrToken("GATE-PREMISES001");
+        blockedReq.setEmployeeId(employee.getId());
         assertThrows(IllegalStateException.class, () -> serviceTooSoon.recordScan(blockedReq, mockRequest));
 
         // 65 seconds later (> 60s cooldown) -> auto resolves OUT
         GateService serviceOut = serviceAt(firstScan.plusSeconds(65));
         GateScanRequest outReq = new GateScanRequest();
-        outReq.setQrToken("GATE-PREMISES001");
+        outReq.setEmployeeId(employee.getId());
         GateScanResultResponse outRes = serviceOut.recordScan(outReq, mockRequest);
         assertTrue(outRes.isRecorded());
         assertEquals(GateDirection.OUT, outRes.getDirection());
@@ -186,6 +196,7 @@ class GateServiceTest {
 
         UUID dupId = UUID.randomUUID();
         UUID freshId = UUID.randomUUID();
+        UUID missingEmployeeId = UUID.randomUUID();
 
         GateLog existingLog = new GateLog();
         existingLog.setId(UUID.randomUUID());
@@ -196,7 +207,8 @@ class GateServiceTest {
 
         when(gateLogRepository.findByClientEventId(dupId)).thenReturn(Optional.of(existingLog));
         when(gateLogRepository.findByClientEventId(freshId)).thenReturn(Optional.empty());
-        when(employeesRepository.findByGateQrToken("GATE-PREMISES001")).thenReturn(Optional.of(employee));
+        when(employeesRepository.findById(employee.getId())).thenReturn(Optional.of(employee));
+        when(employeesRepository.findById(missingEmployeeId)).thenReturn(Optional.empty());
         when(gateLogRepository.findFirstByEmployeeIdAndEventTimestampBeforeOrderByEventTimestampDesc(any(), any()))
                 .thenReturn(Optional.of(existingLog));
         when(gateLogRepository.save(any(GateLog.class))).thenAnswer(inv -> {
@@ -207,24 +219,26 @@ class GateServiceTest {
 
         GateScanRequest dupScan = new GateScanRequest();
         dupScan.setClientEventId(dupId);
-        dupScan.setQrToken("GATE-PREMISES001");
+        dupScan.setEmployeeId(employee.getId());
         dupScan.setEventTimestamp(LocalDateTime.of(2026, 12, 17, 7, 45, 0));
         dupScan.setWasOffline(true);
 
         GateScanRequest freshOutScan = new GateScanRequest();
         freshOutScan.setClientEventId(freshId);
-        freshOutScan.setQrToken("GATE-PREMISES001");
+        freshOutScan.setEmployeeId(employee.getId());
         freshOutScan.setEventTimestamp(LocalDateTime.of(2026, 12, 17, 8, 15, 0));
         freshOutScan.setWasOffline(true);
+        freshOutScan.setMatchConfidence(0.86);
+        freshOutScan.setLivenessScore(0.94);
 
-        GateScanRequest wrongQrScan = new GateScanRequest();
-        wrongQrScan.setClientEventId(UUID.randomUUID());
-        wrongQrScan.setQrToken("MSTONE-PLANT001");
-        wrongQrScan.setEventTimestamp(LocalDateTime.of(2026, 12, 17, 8, 20, 0));
-        wrongQrScan.setWasOffline(true);
+        GateScanRequest missingEmpScan = new GateScanRequest();
+        missingEmpScan.setClientEventId(UUID.randomUUID());
+        missingEmpScan.setEmployeeId(missingEmployeeId);
+        missingEmpScan.setEventTimestamp(LocalDateTime.of(2026, 12, 17, 8, 20, 0));
+        missingEmpScan.setWasOffline(true);
 
         GateBatchSyncRequest batch = new GateBatchSyncRequest();
-        batch.setScans(List.of(freshOutScan, dupScan, wrongQrScan));
+        batch.setScans(List.of(freshOutScan, dupScan, missingEmpScan));
 
         GateBatchSyncResponse res = service.syncOfflineBatch(batch, mockRequest);
         assertEquals(3, res.getTotalReceived());

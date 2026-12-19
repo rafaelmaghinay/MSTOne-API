@@ -23,7 +23,7 @@ public class SecurityConfig {
                 .formLogin(formLogin -> formLogin.disable())
                 .httpBasic(httpBasic -> httpBasic.disable())
                 .authorizeHttpRequests(authorize -> authorize
-                        .requestMatchers("/api/auth/**", "/api/users/**", "/api/roles/**", "/api/employees/**", "/api/departments/**", "/api/leave/**", "/api/inventory/**", "/api/projects/**", "/api/notifications/**", "/api/production/**", "/api/bird-custody/**", "/api/attendance/**", "/api/gate/**", "/actuator/health", "/error").permitAll()
+                        .requestMatchers("/api/auth/**", "/api/users/**", "/api/roles/**", "/api/employees/**", "/api/departments/**", "/api/leave/**", "/api/inventory/**", "/api/projects/**", "/api/notifications/**", "/api/production/**", "/api/bird-custody/**", "/api/attendance/**", "/api/gate/**", "/api/face/**", "/actuator/health", "/error").permitAll()
                         .anyRequest().authenticated());
 
                 return http.build();

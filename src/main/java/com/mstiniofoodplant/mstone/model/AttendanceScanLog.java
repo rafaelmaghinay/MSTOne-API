@@ -16,6 +16,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -60,6 +61,15 @@ public class AttendanceScanLog {
     @Column(name = "remarks", columnDefinition = "TEXT")
     private String remarks;
 
+    @Column(name = "verification_method", length = 20, nullable = false)
+    private String verificationMethod = "FACE";
+
+    @Column(name = "match_confidence", precision = 5, scale = 4)
+    private BigDecimal matchConfidence;
+
+    @Column(name = "liveness_score", precision = 5, scale = 4)
+    private BigDecimal livenessScore;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -72,6 +82,7 @@ public class AttendanceScanLog {
         if (scannedAt == null) scannedAt = now;
         if (createdAt == null) createdAt = now;
         if (modeUsed == null) modeUsed = AttendanceScanMode.AUTO;
+        if (verificationMethod == null || verificationMethod.isBlank()) verificationMethod = "FACE";
     }
 
     public UUID getId() {
@@ -160,5 +171,29 @@ public class AttendanceScanLog {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public String getVerificationMethod() {
+        return verificationMethod;
+    }
+
+    public void setVerificationMethod(String verificationMethod) {
+        this.verificationMethod = verificationMethod;
+    }
+
+    public BigDecimal getMatchConfidence() {
+        return matchConfidence;
+    }
+
+    public void setMatchConfidence(BigDecimal matchConfidence) {
+        this.matchConfidence = matchConfidence;
+    }
+
+    public BigDecimal getLivenessScore() {
+        return livenessScore;
+    }
+
+    public void setLivenessScore(BigDecimal livenessScore) {
+        this.livenessScore = livenessScore;
     }
 }

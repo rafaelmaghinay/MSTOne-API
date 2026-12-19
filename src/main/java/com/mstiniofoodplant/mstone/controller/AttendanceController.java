@@ -57,13 +57,13 @@ public class AttendanceController {
     @GetMapping("/scan-preview")
     public ResponseEntity<ApiResponse> previewScan(
             HttpServletRequest request,
-            @RequestParam String qrToken,
+            @RequestParam UUID employeeId,
             @RequestParam(required = false) AttendanceScanType overrideScanType) {
         try {
             return ResponseEntity.ok(new ApiResponse(
                     true,
                     "Scan preview resolved successfully",
-                    attendanceService.previewScan(qrToken, overrideScanType, request)));
+                    attendanceService.previewScan(employeeId, overrideScanType, request)));
         } catch (AccessDeniedException ex) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(new ApiResponse(false, ex.getMessage()));

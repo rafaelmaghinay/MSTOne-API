@@ -24,6 +24,9 @@ public class AttendanceScanLogResponse {
     private GmpCheckStatus gmpStatus;
     private List<String> gmpFailedItems = Collections.emptyList();
     private String remarks;
+    private String verificationMethod;
+    private Double matchConfidence;
+    private Double livenessScore;
 
     public AttendanceScanLogResponse() {
     }
@@ -56,4 +59,10 @@ public class AttendanceScanLogResponse {
     public void setGmpFailedItems(List<String> gmpFailedItems) { this.gmpFailedItems = gmpFailedItems; }
     public String getRemarks() { return remarks; }
     public void setRemarks(String remarks) { this.remarks = remarks; }
+    public String getVerificationMethod() { return verificationMethod; }
+    public void setVerificationMethod(String verificationMethod) { this.verificationMethod = verificationMethod; }
+    public Double getMatchConfidence() { return matchConfidence; }
+    public void setMatchConfidence(Double matchConfidence) { this.matchConfidence = matchConfidence; }
+    public Double getLivenessScore() { return livenessScore; }
+    public void setLivenessScore(Double livenessScore) { this.livenessScore = livenessScore; }
 }

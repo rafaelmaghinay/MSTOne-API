@@ -1,15 +1,15 @@
 package com.mstiniofoodplant.mstone.dto.gate;
 
 import com.mstiniofoodplant.mstone.enums.GateDirection;
-import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
 
 public class GateScanRequest {
 
-    @NotBlank(message = "Gate QR token is required")
-    private String qrToken;
+    @NotNull(message = "Employee ID is required")
+    private UUID employeeId;
 
     /**
      * Client-generated idempotency UUID so offline retries never duplicate gate logs.
@@ -33,11 +33,18 @@ public class GateScanRequest {
 
     private Boolean bypassCooldown = false;
 
+    /**
+     * Biometric verification audit metadata captured on-device.
+     */
+    private String verificationMethod = "FACE";
+    private Double matchConfidence;
+    private Double livenessScore;
+
     public GateScanRequest() {
     }
 
-    public String getQrToken() { return qrToken; }
-    public void setQrToken(String qrToken) { this.qrToken = qrToken; }
+    public UUID getEmployeeId() { return employeeId; }
+    public void setEmployeeId(UUID employeeId) { this.employeeId = employeeId; }
     public UUID getClientEventId() { return clientEventId; }
     public void setClientEventId(UUID clientEventId) { this.clientEventId = clientEventId; }
     public GateDirection getOverrideDirection() { return overrideDirection; }
@@ -50,4 +57,10 @@ public class GateScanRequest {
     public void setRemarks(String remarks) { this.remarks = remarks; }
     public Boolean getBypassCooldown() { return bypassCooldown; }
     public void setBypassCooldown(Boolean bypassCooldown) { this.bypassCooldown = bypassCooldown; }
+    public String getVerificationMethod() { return verificationMethod; }
+    public void setVerificationMethod(String verificationMethod) { this.verificationMethod = verificationMethod; }
+    public Double getMatchConfidence() { return matchConfidence; }
+    public void setMatchConfidence(Double matchConfidence) { this.matchConfidence = matchConfidence; }
+    public Double getLivenessScore() { return livenessScore; }
+    public void setLivenessScore(Double livenessScore) { this.livenessScore = livenessScore; }
 }

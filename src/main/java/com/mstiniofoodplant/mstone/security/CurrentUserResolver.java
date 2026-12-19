@@ -1047,4 +1047,81 @@ public class CurrentUserResolver {
                     + " is restricted to HR or Management. Your role (" + role + ") does not have permission.");
         }
     }
+
+    // =========================================================================
+    // FACE RECOGNITION & BIOMETRIC ENROLLMENT PERMISSIONS
+    // =========================================================================
+
+    /**
+     * Checks if caller can download employee face embeddings for on-device recognition
+     * or enroll employee face profiles from Android scanner devices.
+     * Allowed: System Admin, HR, CEO, COO, GMP Checker, Security Guard.
+     */
+    public boolean hasFaceSyncAccess(HttpServletRequest request) {
+        return hasHrManageAccess(request) || hasAttendanceScanAccess(request) || hasGateScanAccess(request);
+    }
+
+    public void requireFaceSyncAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasFaceSyncAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to HR, Management, GMP Checker, or Security Guard. Your role (" + role
+                    + ") does not have permission.");
+        }
+    }
+
+    public boolean hasFaceEnrollmentAccess(HttpServletRequest request) {
+        return hasFaceSyncAccess(request);
+    }
+
+    public void requireFaceEnrollmentAccess(HttpServletRequest request, String operationDescription) {
+        requireFaceSyncAccess(request, operationDescription);
+    }
+
+    public boolean hasFaceProfileViewAccess(HttpServletRequest request) {
+        return hasFaceSyncAccess(request) || hasAttendanceViewAccess(request);
+    }
+
+    public void requireFaceProfileViewAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasFaceProfileViewAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to authorized HR, Management, Supervisors, or Scanner personnel. Your role ("
+                    + role + ") does not have permission.");
+        }
+    }
+
+    /**
+     * Checks if caller can revoke/reset an employee's enrolled face profile.
+     * Allowed: HR, CEO, COO, System Admin.
+     */
+    public boolean hasFaceRevokeAccess(HttpServletRequest request) {
+        return hasHrManageAccess(request);
+    }
+
+    public void requireFaceRevokeAccess(HttpServletRequest request, String operationDescription) {
+        if (!hasFaceRevokeAccess(request)) {
+            String role;
+            try {
+                role = resolveCurrentUserRole(request);
+            } catch (AccessDeniedException e) {
+                throw new AccessDeniedException(
+                        "Access denied: " + operationDescription + " is restricted. Authentication required.");
+            }
+            throw new AccessDeniedException("Access denied: " + operationDescription
+                    + " is restricted to HR or Management. Your role (" + role + ") does not have permission.");
+        }
+    }
 }

@@ -36,6 +36,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -146,12 +148,12 @@ public class AttendanceService {
 
     @Transactional(readOnly = true)
     public AttendanceScanPreviewResponse previewScan(
-            String qrToken,
+            UUID employeeId,
             AttendanceScanType overrideScanType,
             HttpServletRequest httpRequest) {
-        currentUserResolver.requireAttendanceScanAccess(httpRequest, "Previewing QR attendance scan");
+        currentUserResolver.requireAttendanceScanAccess(httpRequest, "Previewing face attendance scan");
 
-        Employees employee = resolveActiveEmployeeByQrToken(qrToken);
+        Employees employee = resolveActiveEmployeeById(employeeId);
         LocalDateTime now = LocalDateTime.now(clock);
 
         Optional<DailyAttendance> latestOpen = dailyAttendanceRepository
@@ -210,7 +212,7 @@ public class AttendanceService {
 
     @Transactional
     public AttendanceScanResultResponse recordScan(AttendanceScanRequest request, HttpServletRequest httpRequest) {
-        currentUserResolver.requireAttendanceScanAccess(httpRequest, "Recording QR attendance scan");
+        currentUserResolver.requireAttendanceScanAccess(httpRequest, "Recording face attendance scan");
         if (request == null) {
             throw new IllegalArgumentException("Scan request body is required");
         }
@@ -218,7 +220,7 @@ public class AttendanceService {
         UUID scannerUserId = currentUserResolver.resolveCurrentUserId(httpRequest);
         Users scanner = usersRepository.findById(scannerUserId).orElse(null);
 
-        Employees employee = resolveActiveEmployeeByQrToken(request.getQrToken());
+        Employees employee = resolveActiveEmployeeById(request.getEmployeeId());
         LocalDateTime now = LocalDateTime.now(clock);
 
         CooldownInfo cooldown = evaluateCooldown(employee.getId(), now);
@@ -378,6 +380,9 @@ public class AttendanceService {
         scanLog.setGmpStatus(effectiveGmpStatus);
         scanLog.setGmpFailedItems(serializeFailedItems(failedItems));
         scanLog.setRemarks(remarks);
+        scanLog.setVerificationMethod(normalizeVerificationMethod(request.getVerificationMethod()));
+        scanLog.setMatchConfidence(toScaledScore(request.getMatchConfidence()));
+        scanLog.setLivenessScore(toScaledScore(request.getLivenessScore()));
         scanLog = attendanceScanLogRepository.save(scanLog);
 
         AttendanceScanResultResponse response = new AttendanceScanResultResponse();
@@ -394,6 +399,9 @@ public class AttendanceService {
         response.setEmployeeName(formatEmployeeName(employee));
         response.setDepartmentName(employee.getDepartment() != null ? employee.getDepartment().getDeptName() : null);
         response.setScanLogId(scanLog.getId());
+        response.setVerificationMethod(scanLog.getVerificationMethod());
+        response.setMatchConfidence(scanLog.getMatchConfidence() != null ? scanLog.getMatchConfidence().doubleValue() : null);
+        response.setLivenessScore(scanLog.getLivenessScore() != null ? scanLog.getLivenessScore().doubleValue() : null);
         if (savedAttendance != null) {
             List<AttendanceBreak> breaks = savedAttendance.getId() != null
                     ? attendanceBreakRepository.findByAttendanceIdOrderByBreakOutAsc(savedAttendance.getId())
@@ -651,17 +659,12 @@ public class AttendanceService {
     // HELPER METHODS
     // =========================================================================
 
-    private Employees resolveActiveEmployeeByQrToken(String qrToken) {
-        if (qrToken == null || qrToken.trim().isEmpty()) {
-            throw new IllegalArgumentException("QR token is required");
+    private Employees resolveActiveEmployeeById(UUID employeeId) {
+        if (employeeId == null) {
+            throw new IllegalArgumentException("Employee ID is required");
         }
-        String trimmed = qrToken.trim();
-        if (trimmed.toUpperCase(Locale.ROOT).startsWith("GATE-")) {
-            throw new IllegalArgumentException(
-                    "Wrong QR badge: this is a Premises Gate Pass. Please scan the employee's Plant GMP QR badge.");
-        }
-        Employees employee = employeesRepository.findByQrToken(trimmed)
-                .orElseThrow(() -> new NoSuchElementException("Invalid or unrecognized employee QR code"));
+        Employees employee = employeesRepository.findById(employeeId)
+                .orElseThrow(() -> new NoSuchElementException("Employee not found: " + employeeId));
 
         String empStatus = employee.getEmploymentStatus();
         if (empStatus != null && INACTIVE_EMPLOYMENT_STATUSES.contains(empStatus.trim().toUpperCase(Locale.ROOT))) {
@@ -669,6 +672,18 @@ public class AttendanceService {
                     + " is not active (" + empStatus + ") and cannot be scanned");
         }
         return employee;
+    }
+
+    private String normalizeVerificationMethod(String method) {
+        if (method == null || method.isBlank()) return "FACE";
+        String cleaned = method.trim().toUpperCase(Locale.ROOT);
+        return cleaned.length() > 20 ? cleaned.substring(0, 20) : cleaned;
+    }
+
+    private BigDecimal toScaledScore(Double value) {
+        if (value == null || !Double.isFinite(value)) return null;
+        double clamped = Math.max(0.0, Math.min(1.0, value));
+        return BigDecimal.valueOf(clamped).setScale(4, RoundingMode.HALF_UP);
     }
 
     private boolean isShiftStale(DailyAttendance shift, LocalDateTime now) {
@@ -927,6 +942,9 @@ public class AttendanceService {
         dto.setGmpStatus(log.getGmpStatus());
         dto.setGmpFailedItems(deserializeFailedItems(log.getGmpFailedItems()));
         dto.setRemarks(log.getRemarks());
+        dto.setVerificationMethod(log.getVerificationMethod());
+        dto.setMatchConfidence(log.getMatchConfidence() != null ? log.getMatchConfidence().doubleValue() : null);
+        dto.setLivenessScore(log.getLivenessScore() != null ? log.getLivenessScore().doubleValue() : null);
         return dto;
     }
 

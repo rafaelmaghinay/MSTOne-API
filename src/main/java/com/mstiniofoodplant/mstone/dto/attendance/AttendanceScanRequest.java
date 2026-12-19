@@ -2,14 +2,15 @@ package com.mstiniofoodplant.mstone.dto.attendance;
 
 import com.mstiniofoodplant.mstone.enums.AttendanceScanType;
 import com.mstiniofoodplant.mstone.enums.GmpCheckStatus;
-import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 
 import java.util.List;
+import java.util.UUID;
 
 public class AttendanceScanRequest {
 
-    @NotBlank(message = "QR token is required")
-    private String qrToken;
+    @NotNull(message = "Employee ID is required")
+    private UUID employeeId;
 
     /**
      * Optional manual override. When null, the server resolves the scan type automatically
@@ -35,11 +36,18 @@ public class AttendanceScanRequest {
      */
     private Boolean bypassCooldown = false;
 
+    /**
+     * Biometric verification audit metadata captured on-device.
+     */
+    private String verificationMethod = "FACE";
+    private Double matchConfidence;
+    private Double livenessScore;
+
     public AttendanceScanRequest() {
     }
 
-    public String getQrToken() { return qrToken; }
-    public void setQrToken(String qrToken) { this.qrToken = qrToken; }
+    public UUID getEmployeeId() { return employeeId; }
+    public void setEmployeeId(UUID employeeId) { this.employeeId = employeeId; }
     public AttendanceScanType getOverrideScanType() { return overrideScanType; }
     public void setOverrideScanType(AttendanceScanType overrideScanType) { this.overrideScanType = overrideScanType; }
     public GmpCheckStatus getGmpStatus() { return gmpStatus; }
@@ -50,4 +58,10 @@ public class AttendanceScanRequest {
     public void setRemarks(String remarks) { this.remarks = remarks; }
     public Boolean getBypassCooldown() { return bypassCooldown; }
     public void setBypassCooldown(Boolean bypassCooldown) { this.bypassCooldown = bypassCooldown; }
+    public String getVerificationMethod() { return verificationMethod; }
+    public void setVerificationMethod(String verificationMethod) { this.verificationMethod = verificationMethod; }
+    public Double getMatchConfidence() { return matchConfidence; }
+    public void setMatchConfidence(Double matchConfidence) { this.matchConfidence = matchConfidence; }
+    public Double getLivenessScore() { return livenessScore; }
+    public void setLivenessScore(Double livenessScore) { this.livenessScore = livenessScore; }
 }
