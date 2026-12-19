@@ -5,11 +5,14 @@ import com.mstiniofoodplant.mstone.dto.production.LiveChickenReceiptCreateReques
 import com.mstiniofoodplant.mstone.dto.production.LiveChickenReceiptResponse;
 import com.mstiniofoodplant.mstone.dto.production.LiveChickenReceiptUpdateRequest;
 import com.mstiniofoodplant.mstone.dto.production.LiveChickenReceivingSummaryResponse;
+import com.mstiniofoodplant.mstone.dto.production.ocr.ReceivingOcrExtractResponse;
 import com.mstiniofoodplant.mstone.service.LiveChickenReceivingService;
+import com.mstiniofoodplant.mstone.service.ocr.ReceivingOcrService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -20,8 +23,11 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -32,9 +38,44 @@ import java.util.UUID;
 public class LiveChickenReceivingController {
 
     private final LiveChickenReceivingService receivingService;
+    private final ReceivingOcrService receivingOcrService;
 
-    public LiveChickenReceivingController(LiveChickenReceivingService receivingService) {
+    public LiveChickenReceivingController(
+            LiveChickenReceivingService receivingService,
+            ReceivingOcrService receivingOcrService) {
         this.receivingService = receivingService;
+        this.receivingOcrService = receivingOcrService;
+    }
+
+    /**
+     * POST /api/production/receiving/ocr/extract - Extract handwritten data & compute tally math from
+     * Withdrawal Authority Form and/or Birds Tally Sheet photos.
+     */
+    @PostMapping(value = "/ocr/extract", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse> extractFromPaperForms(
+            @RequestPart(value = "withdrawalForm", required = false) MultipartFile withdrawalForm,
+            @RequestPart(value = "tallySheet", required = false) MultipartFile tallySheet,
+            @RequestParam(value = "productionDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate productionDate,
+            HttpServletRequest httpRequest) {
+        try {
+            ReceivingOcrExtractResponse extracted = receivingOcrService.extractFromForms(
+                    withdrawalForm, tallySheet, productionDate, httpRequest
+            );
+            return ResponseEntity.ok(new ApiResponse(
+                    true,
+                    "Receiving paper forms extracted and calculated successfully",
+                    extracted
+            ));
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ApiResponse(false, e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(new ApiResponse(false, e.getMessage()));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(new ApiResponse(false, e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(new ApiResponse(false, "Failed to run handwriting OCR: " + e.getMessage()));
+        }
     }
 
     /**

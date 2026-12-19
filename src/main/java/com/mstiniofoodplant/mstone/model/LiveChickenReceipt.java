@@ -61,6 +61,9 @@ public class LiveChickenReceipt {
     @Column(name = "total_coops")
     private Integer totalCoops;
 
+    @Column(name = "actual_coops_count")
+    private Integer actualCoopsCount;
+
     @Column(name = "birds_per_coop")
     private Integer birdsPerCoop;
 
@@ -106,8 +109,14 @@ public class LiveChickenReceipt {
     @Column(name = "weighing_time")
     private LocalDateTime weighingTime;
 
+    @Column(name = "weighing_finished_time")
+    private LocalDateTime weighingFinishedTime;
+
     @Column(name = "hanging_time")
     private LocalDateTime hangingTime;
+
+    @Column(name = "hanging_finished_time")
+    private LocalDateTime hangingFinishedTime;
 
     @Column(name = "number_of_harvesters")
     private Integer numberOfHarvesters;
@@ -141,6 +150,15 @@ public class LiveChickenReceipt {
 
     @Column(name = "available_heads", nullable = false)
     private Integer availableHeads;
+
+    @Column(name = "gross_weight_kg", precision = 12, scale = 2)
+    private BigDecimal grossWeightKg;
+
+    @Column(name = "total_actual_coops_weight_kg", precision = 12, scale = 2)
+    private BigDecimal totalActualCoopsWeightKg;
+
+    @Column(name = "gross_net_weight_kg", precision = 12, scale = 2)
+    private BigDecimal grossNetWeightKg;
 
     @Column(name = "net_live_weight_kg", precision = 12, scale = 2, nullable = false)
     private BigDecimal netLiveWeightKg;
@@ -675,4 +693,17 @@ public class LiveChickenReceipt {
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
     }
+
+    public Integer getActualCoopsCount() { return actualCoopsCount; }
+    public void setActualCoopsCount(Integer actualCoopsCount) { this.actualCoopsCount = actualCoopsCount; }
+    public BigDecimal getGrossWeightKg() { return grossWeightKg; }
+    public void setGrossWeightKg(BigDecimal grossWeightKg) { this.grossWeightKg = grossWeightKg; }
+    public BigDecimal getTotalActualCoopsWeightKg() { return totalActualCoopsWeightKg; }
+    public void setTotalActualCoopsWeightKg(BigDecimal totalActualCoopsWeightKg) { this.totalActualCoopsWeightKg = totalActualCoopsWeightKg; }
+    public BigDecimal getGrossNetWeightKg() { return grossNetWeightKg; }
+    public void setGrossNetWeightKg(BigDecimal grossNetWeightKg) { this.grossNetWeightKg = grossNetWeightKg; }
+    public LocalDateTime getWeighingFinishedTime() { return weighingFinishedTime; }
+    public void setWeighingFinishedTime(LocalDateTime weighingFinishedTime) { this.weighingFinishedTime = weighingFinishedTime; }
+    public LocalDateTime getHangingFinishedTime() { return hangingFinishedTime; }
+    public void setHangingFinishedTime(LocalDateTime hangingFinishedTime) { this.hangingFinishedTime = hangingFinishedTime; }
 }

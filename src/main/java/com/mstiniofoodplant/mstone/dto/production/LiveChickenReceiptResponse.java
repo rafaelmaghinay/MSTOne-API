@@ -1,9 +1,12 @@
 package com.mstiniofoodplant.mstone.dto.production;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.mstiniofoodplant.mstone.dto.production.ocr.TallyRowDto;
+import com.mstiniofoodplant.mstone.dto.production.ocr.TareRowDto;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 public class LiveChickenReceiptResponse {
@@ -87,6 +90,20 @@ public class LiveChickenReceiptResponse {
     private Double actualDaaRatePercent;
 
     private UUID birdStockReleaseId;
+
+    private Integer actualCoopsCount;
+    private BigDecimal grossWeightKg;
+    private BigDecimal totalActualCoopsWeightKg;
+    private BigDecimal grossNetWeightKg;
+
+    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+    private LocalDateTime weighingFinishedTime;
+
+    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+    private LocalDateTime hangingFinishedTime;
+
+    private List<TallyRowDto> tallyRows = List.of();
+    private List<TareRowDto> tareRows = List.of();
 
     private String remarks;
     private UUID receivedById;
@@ -545,4 +562,21 @@ public class LiveChickenReceiptResponse {
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
     }
+
+    public Integer getActualCoopsCount() { return actualCoopsCount; }
+    public void setActualCoopsCount(Integer actualCoopsCount) { this.actualCoopsCount = actualCoopsCount; }
+    public BigDecimal getGrossWeightKg() { return grossWeightKg; }
+    public void setGrossWeightKg(BigDecimal grossWeightKg) { this.grossWeightKg = grossWeightKg; }
+    public BigDecimal getTotalActualCoopsWeightKg() { return totalActualCoopsWeightKg; }
+    public void setTotalActualCoopsWeightKg(BigDecimal totalActualCoopsWeightKg) { this.totalActualCoopsWeightKg = totalActualCoopsWeightKg; }
+    public BigDecimal getGrossNetWeightKg() { return grossNetWeightKg; }
+    public void setGrossNetWeightKg(BigDecimal grossNetWeightKg) { this.grossNetWeightKg = grossNetWeightKg; }
+    public LocalDateTime getWeighingFinishedTime() { return weighingFinishedTime; }
+    public void setWeighingFinishedTime(LocalDateTime weighingFinishedTime) { this.weighingFinishedTime = weighingFinishedTime; }
+    public LocalDateTime getHangingFinishedTime() { return hangingFinishedTime; }
+    public void setHangingFinishedTime(LocalDateTime hangingFinishedTime) { this.hangingFinishedTime = hangingFinishedTime; }
+    public List<TallyRowDto> getTallyRows() { return tallyRows; }
+    public void setTallyRows(List<TallyRowDto> tallyRows) { this.tallyRows = tallyRows != null ? tallyRows : List.of(); }
+    public List<TareRowDto> getTareRows() { return tareRows; }
+    public void setTareRows(List<TareRowDto> tareRows) { this.tareRows = tareRows != null ? tareRows : List.of(); }
 }
